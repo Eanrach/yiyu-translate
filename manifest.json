@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "译域 · 领域感知 AI 网页翻译",
   "short_name": "译域",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "description": "先研判网页来源、领域与文章标题，再调用你的 LLM 翻译；支持双语对照、目标语言切换与评论回译。",
   "minimum_chrome_version": "116",
   "icons": {

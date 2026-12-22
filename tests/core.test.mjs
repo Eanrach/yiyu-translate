@@ -11,7 +11,9 @@ import {
   extractJsonValue, normalizeProfile, parseAnalysisResponse, parseTranslationsResponse,
   parseCommentResponse, buildHeuristicProfile, ResponseParseError,
 } from '../lib/parsing.js';
-import { buildAnalystMessages, buildTranslationMessages, buildCommentMessages } from '../lib/prompts.js';
+import {
+  buildAnalystMessages, buildTranslationMessages, buildCommentMessages, compactAnalystEvidence,
+} from '../lib/prompts.js';
 import { chunkBlocks } from '../lib/batching.js';
 import {
   choosePrimaryLanguage, blockNeedsTranslation, normalizeDetectedLanguages, targetKeyFor,
@@ -331,6 +333,27 @@ test('analyst prompt includes evidence, target language, anti-injection rule and
   assert.match(messages[1].content, /简体中文/);
   assert.match(messages[1].content, /How the Gut Microbiome Trains/);
   assert.match(messages[1].content, /terminology\.target/);
+});
+
+test('analyst evidence is compacted while keeping every decision field', () => {
+  const big = {
+    ...evidence,
+    excerpt: 'The trillions of microbes in the gut educate immune cells. '.repeat(200),
+    headings: Array.from({ length: 24 }, (_, i) => `Heading number ${i}`),
+    feed: { isFeed: false },
+  };
+  const compact = compactAnalystEvidence(big);
+  assert.ok(compact.excerpt.length <= 2400);
+  assert.equal(compact.headings.length, 10);
+  assert.equal(compact.titles.h1, evidence.titles.h1);
+  assert.equal(compact.site.name, 'Helix Review');
+  assert.equal(compact.meta.journalTitle, 'Helix Review of Biomedical Science');
+  assert.equal(compact.feed.isFeed, false);
+  assert.equal(big.excerpt.length, 'The trillions of microbes in the gut educate immune cells. '.length * 200);
+  const messages = buildAnalystMessages(big, targetZh);
+  assert.ok(messages[1].content.length < JSON.stringify(big, null, 2).length);
+  assert.match(messages[1].content, /How the Gut Microbiome Trains/);
+  assert.match(messages[1].content, /"isFeed":false/);
 });
 
 test('translation prompt is built from the page profile and keeps blocks as untrusted data', () => {

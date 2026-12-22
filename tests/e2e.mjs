@@ -634,6 +634,9 @@ async function main() {
         } : null,
         leaksMarkers: /[⟦⟧]/.test(document.querySelector('main').textContent),
         sourceLinks: document.querySelectorAll('#inline-links .yy-source a, #whole-link .yy-source a').length,
+        sourceLinkColor: getComputedStyle(document.querySelector('#inline-links .yy-source a')).color,
+        translatedLinkColor: getComputedStyle(inline.querySelector('a[data-yy-link="true"]')).color,
+        translatedWholeLinkColor: getComputedStyle(wholeAnchor).color,
       };
     })()`);
     assert.equal(linksInfo.inlineText, '继续之前，请先阅读完整指南和常见问题。');
@@ -651,6 +654,8 @@ async function main() {
     });
     assert.equal(linksInfo.leaksMarkers, false);
     assert.equal(linksInfo.sourceLinks, 3);
+    assert.equal(linksInfo.translatedLinkColor, linksInfo.sourceLinkColor, 'translated links must keep the source link color');
+    assert.equal(linksInfo.translatedWholeLinkColor, linksInfo.sourceLinkColor, 'whole-block links must keep the source link color');
     const linkTranslationRequest = mock.requests.slice(linksStart).find((r) => r.kind === 'translation'
       && r.blocks.some((b) => /⟦YY\d{4,12}L1⟧[\s\S]*⟦\/YY\d{4,12}L1⟧/.test(b.text)));
     assert.ok(linkTranslationRequest, 'inline link markers should be sent to the translator');
@@ -702,6 +707,44 @@ async function main() {
     assert.ok(!noiseBlocks.some((b) => /product_name|ambiguous_term|DOM 结构示例|发布包下载/.test(b.text)), 'filtered blocks must not be sent to the model');
     assert.ok(mock.requests.slice(noiseStart).filter((r) => r.kind === 'translation').some((r) => /保留标记/.test(r.system)));
     log('noise filter: skipped URL lines, code lists, code examples and lone labels; preserved inline code and URL literals in prose');
+
+    // ---------------------------------------------------------------------
+    // Re-open/reload the same page: the recent analyst cache should make the
+    // second pass skip the analyst call while still translating the page.
+    // ---------------------------------------------------------------------
+    const cacheStart = mock.requests.length;
+    const cacheUrl = `${mock.url}/docs.html?profilecache=1`;
+    const cachePage = await cdp.createTarget(cacheUrl);
+    const cacheSession = cachePage.sessionId;
+    await cdp.waitFor(cacheSession, `document.readyState === 'complete' && !!document.getElementById('yiyu-overlay-root')`);
+    await cdp.waitFor(cacheSession, `document.querySelectorAll('.yy-translation').length > 8`, { label: 'profile-cache warm-up translation', timeout: 20_000 });
+    const cacheTabId = await cdp.evaluate(popupSession, `(async () => (await chrome.tabs.query({})).find(t => t.url && t.url.includes('/docs.html?profilecache=1'))?.id)()`);
+    assert.ok(cacheTabId, 'profile-cache tab should be visible');
+    let cacheState = null;
+    for (let i = 0; i < 180; i += 1) {
+      const res = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${cacheTabId} })).state)()`);
+      if (res && (res.status === 'done' || res.status === 'error' || res.status === 'skipped')) {
+        cacheState = res;
+        break;
+      }
+      await sleep(100);
+    }
+    assert.ok(cacheState && cacheState.status === 'done', 'profile-cache warm-up should finish');
+    const cacheWarmReqs = mock.requests.slice(cacheStart).filter((r) => r.kind === 'analysis' || r.kind === 'translation');
+    assert.equal(cacheWarmReqs.filter((r) => r.kind === 'analysis').length, 1);
+    assert.ok(cacheWarmReqs.some((r) => r.kind === 'translation'));
+    await sleep(300);
+    const cacheReloadStart = mock.requests.length;
+    await cdp.evaluate(cacheSession, `document.documentElement.dataset.yyCacheTest = 'before-reload'`);
+    await cdp.send('Page.navigate', { url: cacheUrl }, cacheSession);
+    await cdp.waitFor(cacheSession, `!document.documentElement.dataset.yyCacheTest && document.readyState === 'complete' && !!document.getElementById('yiyu-overlay-root')`, {
+      label: 'profile-cache reload', timeout: 20_000,
+    });
+    await cdp.waitFor(cacheSession, `document.querySelectorAll('.yy-translation').length > 8`, { label: 'profile-cache translation after reload', timeout: 20_000 });
+    const cacheReloadReqs = mock.requests.slice(cacheReloadStart).filter((r) => r.kind === 'analysis' || r.kind === 'translation');
+    assert.equal(cacheReloadReqs.filter((r) => r.kind === 'analysis').length, 0, 'same page reload should reuse the recent analyst profile');
+    assert.ok(cacheReloadReqs.some((r) => r.kind === 'translation'), 'cached profile should still drive translation');
+    log('same-page reload skips the analyst call via the short-lived profile cache');
 
     // ---------------------------------------------------------------------
     // 11. Feed page: per-post colloquial mode, group context and term research.
@@ -767,8 +810,8 @@ async function main() {
     assert.equal(feedAnalyses.length, 1);
     assert.deepEqual(feedReqs.map((r) => r.kind).filter((k, i, arr) => i === 0 || arr[i - 1] !== k), ['analysis', 'translation']);
     const feedAnalysisUser = feedAnalyses[0].messages.find((m) => m.role === 'user').content;
-    assert.match(feedAnalysisUser, /"isFeed": true/);
-    assert.match(feedAnalysisUser, /"id": "g1"/);
+    assert.match(feedAnalysisUser, /"isFeed"\s*:\s*true/);
+    assert.match(feedAnalysisUser, /"id"\s*:\s*"g1"/);
     assert.match(feedAnalysisUser, /When the code works on the first try/);
     assert.match(feedAnalysisUser, /r\/ChromeExtensions/);
     assert.ok(feedTrans.length >= 4, 'each feed post group should be translated in its own request');

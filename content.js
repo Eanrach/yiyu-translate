@@ -531,7 +531,6 @@
       }
       .yy-translation a[data-yy-link="true"] {
         display: inline !important;
-        color: inherit !important;
         font: inherit !important;
         text-decoration: underline !important;
         text-decoration-thickness: .08em !important;

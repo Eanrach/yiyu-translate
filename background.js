@@ -35,10 +35,16 @@ import {
 } from './lib/language-routing.js';
 
 const TAB_STATE_PREFIX = 'yiyu_tab_state_';
+const RECENT_PROFILE_STORAGE_KEY = 'yiyu_recent_profiles_v1';
+const RECENT_PROFILE_TTL_MS = 15 * 60 * 1000;
+const RECENT_PROFILE_LIMIT = 24;
 const tabStates = new Map(); // tabId -> background-controlled tab status
 const profiles = new Map(); // tabId -> { url, targetKey, profile }
 const jobs = new Map(); // tabId -> active job
 const inputAnalysisTasks = new Map();
+const recentProfiles = new Map(); // profile cache key -> { at, profile }
+let recentProfilesInitialized = false;
+let recentProfilesLoading = null;
 
 let jobSeq = 0;
 // Fallback for older stored configs that do not yet have translationConcurrency.
@@ -272,7 +278,105 @@ async function ensureTabStateLoaded(tabId, url = '') {
   return state;
 }
 
-function getCachedProfile(tabId, url, target) {
+function evidenceFingerprint(evidence) {
+  const parts = [
+    evidence?.titles?.h1 || '',
+    evidence?.titles?.documentTitle || '',
+    String(evidence?.excerpt || '').slice(0, 1600),
+    evidence?.feed?.isFeed === true
+      ? (evidence.feed.items || []).map((item) => `${item.id || ''}:${item.title || ''}`).join('|')
+      : '',
+  ];
+  const input = parts.join('\n');
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function recentProfileKey(url, target, evidence) {
+  const normalizedUrl = String(url || '').split('#')[0]
+    .replace(/(\/t\/[^/]+\/\d+)\/\d+\/?$/i, '$1');
+  return `${targetIdentity(target)}\n${normalizedUrl}\n${evidenceFingerprint(evidence)}`;
+}
+
+function ensureRecentProfilesLoaded() {
+  if (recentProfilesInitialized) return Promise.resolve();
+  if (recentProfilesLoading) return recentProfilesLoading;
+  recentProfilesLoading = (async () => {
+    try {
+      const stored = await chrome.storage.session.get(RECENT_PROFILE_STORAGE_KEY);
+      const rows = stored?.[RECENT_PROFILE_STORAGE_KEY];
+      if (Array.isArray(rows)) {
+        const cutoff = now() - RECENT_PROFILE_TTL_MS;
+        for (const row of rows.slice(0, RECENT_PROFILE_LIMIT)) {
+          if (row?.key && row.profile && Number(row.at) >= cutoff) {
+            recentProfiles.set(row.key, { at: Number(row.at), profile: row.profile });
+          }
+        }
+      }
+    } catch {
+      // Session storage is a cache only; analysis still works without it.
+    } finally {
+      recentProfilesInitialized = true;
+      recentProfilesLoading = null;
+    }
+  })();
+  return recentProfilesLoading;
+}
+
+async function persistRecentProfiles() {
+  try {
+    const rows = [...recentProfiles.entries()].map(([key, entry]) => ({
+      key,
+      at: entry.at,
+      profile: entry.profile,
+    }));
+    await chrome.storage.session.set({ [RECENT_PROFILE_STORAGE_KEY]: rows });
+  } catch {
+    // ignore; this is only a speed cache
+  }
+}
+
+function clearRecentProfiles() {
+  recentProfiles.clear();
+  recentProfilesInitialized = true;
+  try {
+    void chrome.storage.session.remove(RECENT_PROFILE_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+async function getRecentProfile(url, target, evidence) {
+  if (!evidence) return null;
+  await ensureRecentProfilesLoaded();
+  const key = recentProfileKey(url, target, evidence);
+  const entry = recentProfiles.get(key);
+  if (!entry) return null;
+  if (now() - entry.at > RECENT_PROFILE_TTL_MS) {
+    recentProfiles.delete(key);
+    void persistRecentProfiles();
+    return null;
+  }
+  return JSON.parse(JSON.stringify(entry.profile));
+}
+
+async function rememberRecentProfile(url, target, evidence, profile) {
+  if (!profile || profile.heuristic) return;
+  await ensureRecentProfilesLoaded();
+  const key = recentProfileKey(url, target, evidence);
+  recentProfiles.delete(key);
+  recentProfiles.set(key, { at: now(), profile: JSON.parse(JSON.stringify(profile)) });
+  while (recentProfiles.size > RECENT_PROFILE_LIMIT) {
+    recentProfiles.delete(recentProfiles.keys().next().value);
+  }
+  await persistRecentProfiles();
+}
+
+async function getCachedProfile(tabId, url, target, evidence = null) {
   const targetKey = targetIdentity(target);
   const cached = profiles.get(tabId);
   if (cached && cached.url === url && cached.targetKey === targetKey && cached.profile) {
@@ -282,6 +386,11 @@ function getCachedProfile(tabId, url, target) {
   if (state?.url === url && state.profile && state.target && targetIdentity(state.target) === targetKey) {
     profiles.set(tabId, { url, targetKey, profile: state.profile });
     return state.profile;
+  }
+  const recent = await getRecentProfile(url, target, evidence);
+  if (recent) {
+    profiles.set(tabId, { url, targetKey, profile: recent });
+    return recent;
   }
   return null;
 }
@@ -386,7 +495,7 @@ function shouldFallbackAnalysis(error) {
 }
 
 async function getInputProfile(tabId, url, target, evidence) {
-  const cached = getCachedProfile(tabId, url, target);
+  const cached = await getCachedProfile(tabId, url, target, evidence);
   if (cached) return { profile: cached, fromCache: true };
   const key = `${tabId}|${url}|${targetIdentity(target)}`;
   if (inputAnalysisTasks.has(key)) {
@@ -394,7 +503,9 @@ async function getInputProfile(tabId, url, target, evidence) {
   }
   const task = (async () => {
     const profile = await analyzeWithFallback(evidence, target, null);
-    return cacheProfile(tabId, url, target, profile);
+    const stored = cacheProfile(tabId, url, target, profile);
+    if (!stored.heuristic) void rememberRecentProfile(url, target, evidence, stored);
+    return stored;
   })();
   inputAnalysisTasks.set(key, task);
   task.finally(() => {
@@ -811,7 +922,7 @@ async function runJob(job) {
       localLanguageNotice = `页面主体已是${target.name}（本地判断）；仅翻译其中 ${blocks.length} 个外语片段。`;
     }
 
-    profile = getCachedProfile(tabId, job.url, target);
+    profile = await getCachedProfile(tabId, job.url, target, extraction.evidence);
     if (!profile && localTargetPage) {
       // The page is already in the target language. Do not spend an analyst
       // round-trip on it; a local brief is enough to guide translation of the
@@ -835,6 +946,7 @@ async function runJob(job) {
       profile = await analyzeWithFallback(extraction.evidence, target, job.controller.signal);
       if (!isCurrentJob(job)) return;
       cacheProfile(tabId, job.url, target, profile);
+      if (!profile.heuristic) void rememberRecentProfile(job.url, target, extraction.evidence, profile);
     }
     profile = applyContentMode(profile, extraction.evidence);
     if (localTargetPage) profile.languageRoutingLocal = true;
@@ -954,7 +1066,7 @@ async function startIncrementalTranslation(tabId) {
   const blocks = localTargetPage ? languagePlan.blocks : extractedBlocks;
   if (!blocks.length) return { ok: true, started: false, skipped: true };
 
-  const profile = applyContentMode(getCachedProfile(tabId, tab.url, target) || previous.profile, extraction.evidence);
+  const profile = applyContentMode((await getCachedProfile(tabId, tab.url, target, extraction.evidence)) || previous.profile, extraction.evidence);
   if (!profile) return { ok: true, started: false };
   if (localTargetPage) profile.languageRoutingLocal = true;
   const notice = localTargetPage
@@ -1102,6 +1214,7 @@ async function saveConfig(patch) {
   if (modelChanged) {
     profiles.clear();
     inputAnalysisTasks.clear();
+    clearRecentProfiles();
   }
   if (targetChanged || outputDisabled) {
     await resetAllTabStates();
@@ -1114,6 +1227,7 @@ async function resetAllTabStates() {
   abortAllJobs();
   profiles.clear();
   inputAnalysisTasks.clear();
+  clearRecentProfiles();
   const ids = new Set(tabStates.keys());
   try {
     const all = await chrome.storage.session.get(null);
