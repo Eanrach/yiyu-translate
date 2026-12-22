@@ -19,6 +19,48 @@ const MIME = {
   '.png': 'image/png',
 };
 
+const MOCK_LINK_RE = /⟦L(\d+)⟧([\s\S]*?)⟦\/L\1⟧/g;
+
+function stripMockLinkMarkers(text) {
+  return String(text || '').replace(MOCK_LINK_RE, '$2');
+}
+
+function restoreMockLinkMarkers(source, translated, { technical, feedBatch }) {
+  const matches = [...String(source || '').matchAll(new RegExp(MOCK_LINK_RE.source, 'g'))];
+  if (!matches.length) return translated;
+  const labelToTranslation = (label) => (
+    (feedBatch && FEED_ZH.get(normalizeMockKey(label)))
+    || mockTranslation(label, { technical })
+  );
+  const placements = [];
+  let cursor = 0;
+  let ok = true;
+  for (const match of matches) {
+    const labelTranslation = labelToTranslation(match[2]);
+    const index = String(translated).indexOf(labelTranslation, cursor);
+    if (index < 0) {
+      ok = false;
+      break;
+    }
+    placements.push({ id: match[1], labelTranslation, index });
+    cursor = index + labelTranslation.length;
+  }
+  if (!ok) {
+    return matches.length === 1
+      ? `⟦L${matches[0][1]}⟧${translated}⟦/L${matches[0][1]}⟧`
+      : translated;
+  }
+  let out = '';
+  let last = 0;
+  for (const placement of placements) {
+    out += translated.slice(last, placement.index);
+    out += `⟦L${placement.id}⟧${placement.labelTranslation}⟦/L${placement.id}⟧`;
+    last = placement.index + placement.labelTranslation.length;
+  }
+  out += translated.slice(last);
+  return out;
+}
+
 const INDEX = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>译域 · 本地测试页</title>
 <style>body{max-width:680px;margin:60px auto;padding:0 24px;font:16px/1.8 "Microsoft YaHei",sans-serif;color:#1e302a;background:#f6f2e9}h1{font-size:28px}a{color:#0f7965}</style>
 <h1>译域 · 本地测试页</h1><p>下面页面由本地 mock server 提供，不会访问外网。模型回复来自测试夹具，不是真实模型的翻译结果。</p>
@@ -170,6 +212,7 @@ export async function startMockServer({ port = 0, latencyMs = 120 } = {}) {
   const modes = {
     analysisInvalid: false, failTranslations: false, unauthorized: false,
     analysisDelayMs: 0, translationDelayMs: 0,
+    dropLinkMarkersOnce: false,
   };
   let activeTranslationRequests = 0;
   let maxActiveTranslationRequests = 0;
@@ -254,14 +297,20 @@ export async function startMockServer({ port = 0, latencyMs = 120 } = {}) {
           return { status: 500, payload: { error: { message: 'Mock: translation backend temporarily unavailable.' } } };
         }
         const technical = isTechnicalBlocks(blocks) || system.includes('浏览器扩展开发');
-        const feedBatch = blocks.some((b) => FEED_ZH.has(normalizeMockKey(b.text)));
+        const feedBatch = blocks.some((b) => FEED_ZH.has(normalizeMockKey(stripMockLinkMarkers(b.text))));
         const payload = {
-          translations: blocks.map((block) => ({
-            id: block.id,
-            text: feedBatch
-              ? (FEED_ZH.get(normalizeMockKey(block.text)) || `【模拟译文】${block.text}`)
-              : mockTranslation(block.text, { technical }),
-          })),
+          translations: blocks.map((block) => {
+            const plainText = stripMockLinkMarkers(block.text);
+            const translated = feedBatch
+              ? (FEED_ZH.get(normalizeMockKey(plainText)) || `【模拟译文】${plainText}`)
+              : mockTranslation(plainText, { technical });
+            let text = restoreMockLinkMarkers(block.text, translated, { technical, feedBatch });
+            if (modes.dropLinkMarkersOnce && /⟦\s*L\s*\d+\s*⟧/.test(block.text)) {
+              text = stripMockLinkMarkers(text);
+              modes.dropLinkMarkersOnce = false;
+            }
+            return { id: block.id, text };
+          }),
         };
         requests.push(record);
         return { status: 200, payload: chatResponse(JSON.stringify(payload), model) };
@@ -383,6 +432,7 @@ export async function startMockServer({ port = 0, latencyMs = 120 } = {}) {
       modes.unauthorized = false;
       modes.analysisDelayMs = 0;
       modes.translationDelayMs = 0;
+      modes.dropLinkMarkersOnce = false;
     },
     setMode(patch) {
       Object.assign(modes, patch);

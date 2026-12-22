@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "release"
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 
 INCLUDE_FILES = [
     "manifest.json", "background.js", "content.js", "popup.html", "popup.css",

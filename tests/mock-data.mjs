@@ -199,6 +199,11 @@ export const BIOMED_ZH = new Map([
   ['Open questions', '尚待解答的问题'],
   ['Scientists still need to determine which microbial signals are essential, how they act at the molecular level and whether targeting the microbiome can reliably improve health outcomes. Clinical trials now underway may begin to answer those questions.', '科学家仍需确定哪些微生物信号至关重要、它们在分子层面如何发挥作用，以及靶向微生物组能否可靠地改善健康结局。目前正在开展的临床试验或许会开始回答这些问题。'],
   ['For now, the review argues for treating the gut microbiome as a central component of immunology rather than a peripheral curiosity.', '目前，这篇综述主张把肠道微生物组视为免疫学的核心组成部分，而非边缘性的研究趣闻。'],
+  ['Links Through Translation', '经由翻译保留链接'],
+  ['full guide', '完整指南'],
+  ['FAQ', '常见问题'],
+  ['Read the full guide and the FAQ before continuing.', '继续之前，请先阅读完整指南和常见问题。'],
+  ['Start with this guide', '从这份指南开始'],
 ]);
 
 export const DOCS_ZH = new Map([
@@ -210,6 +215,7 @@ export const DOCS_ZH = new Map([
   ['Register listeners at the top level', '在顶层注册监听器'],
   ['Always register event listeners synchronously at the top level of the worker. If a listener is added inside an asynchronous callback, Chrome may never wake the worker when that event arrives.', '始终在 Worker 顶层同步注册事件监听器。如果把监听器放在异步回调里注册，事件到来时 Chrome 可能永远不会唤醒 Worker。'],
   ['For asynchronous work, return true from the listener and call sendResponse when the promise settles. Store the API key only in the background worker, never in a content script.', '对于异步工作，请在监听器中返回 true，并在 Promise 完成后调用 sendResponse。API Key 只能保存在后台 Worker 中，绝不能放入内容脚本。'],
+  ['background worker', '后台 Worker'],
   ['Keep startup fast', '保持快速启动'],
   ['Move rarely used logic behind dynamic import() and cache the result. A cold start should do only the work needed to answer the event that woke the worker.', '把不常用的逻辑移到动态 import() 之后，并缓存结果。冷启动只应完成响应唤醒事件所需的最小工作。'],
   ['Validate every message before acting on it.', '处理任何消息之前先校验它。'],

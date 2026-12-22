@@ -271,7 +271,7 @@
   let helperListenersAttached = false;
   let pollTimer = null;
 
-  /** baseId -> { baseId, el, partCount, breaks, translations:Map, applied, wrapper, hostWrap, translationEl, originalNodes, flowHosts } */
+  /** baseId -> { baseId, el, partCount, breaks, links, wholeLink, translations:Map, applied, wrapper, hostWrap, translationEl, originalNodes, flowHosts } */
   const blockRecords = new Map();
 
   // Input translation state (fully implemented in the input section below).
@@ -526,6 +526,15 @@
         min-width: 0 !important;
         max-width: 100% !important;
       }
+      .yy-translation a[data-yy-link="true"] {
+        display: inline !important;
+        color: inherit !important;
+        font: inherit !important;
+        text-decoration: underline !important;
+        text-decoration-thickness: .08em !important;
+        text-underline-offset: .16em !important;
+        cursor: pointer !important;
+      }
       html[data-yy-display="translation"] .yy-source { display: none !important; }
       html[data-yy-display="translation"] .yy-translation {
         margin: 0 !important;
@@ -627,8 +636,15 @@
     return document.body || document.documentElement;
   }
 
-  function collectOwnText(root) {
+  function stripLinkMarkers(text) {
+    return String(text || '')
+      .replace(/⟦\s*L\s*(\d+)\s*⟧([\s\S]*?)⟦\s*\/\s*L\s*\1\s*⟧/g, '$2')
+      .replace(/⟦\s*\/?\s*L\s*\d+\s*⟧/g, '');
+  }
+
+  function collectOwnTextWithLinks(root, { withMarkers = true } = {}) {
     let out = '';
+    const links = [];
     const walk = (node) => {
       if (node.nodeType === Node.TEXT_NODE) {
         out += node.nodeValue.replace(/\s+/g, ' ');
@@ -646,11 +662,36 @@
       if (el.getAttribute('translate') === 'no') return;
       if (el.classList.contains('notranslate') || el.classList.contains('yy-translation')) return;
       if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return;
+      if (tag === 'A') {
+        const href = String(el.getAttribute('href') || '').trim();
+        if (href && !/^\s*javascript:/i.test(href) && !el.querySelector(BLOCK_SELECTOR)) {
+          const label = collectOwnText(el);
+          if (label) {
+            const id = links.length + 1;
+            links.push({
+              id,
+              label,
+              href,
+              target: el.getAttribute('target') || '',
+              rel: el.getAttribute('rel') || '',
+              title: el.getAttribute('title') || '',
+              download: el.getAttribute('download') || '',
+              className: typeof el.className === 'string' ? el.className.trim().slice(0, 200) : '',
+            });
+            out += withMarkers ? `⟦L${id}⟧${label}⟦/L${id}⟧` : label;
+            return;
+          }
+        }
+      }
       if (BLOCK_TAGS.has(tag)) return;
       for (const child of el.childNodes) walk(child);
     };
     for (const child of root.childNodes) walk(child);
-    return normalizeWhitespace(out);
+    return { text: normalizeWhitespace(out), links };
+  }
+
+  function collectOwnText(root) {
+    return collectOwnTextWithLinks(root, { withMarkers: false }).text;
   }
 
   function collectEligibleElements(root, { feedCard = false } = {}) {
@@ -974,14 +1015,40 @@
       state.truncated = true;
       return false;
     }
+    let sourceText = text;
+    let links = [];
+    let wholeLink = null;
+    try {
+      const rich = collectOwnTextWithLinks(el);
+      if (rich.links.length && stripLinkMarkers(rich.text) === text) {
+        if (rich.links.length === 1 && rich.links[0].label === text) {
+          // The whole block is one link (common for feed titles). Wrapping the
+          // finished translation in a clone keeps the prompt token-free.
+          wholeLink = rich.links[0];
+        } else if (text.length <= SPLIT_AT) {
+          // Inline links inside a block: ask the model to keep these paired
+          // markers around the translated link label.
+          sourceText = rich.text;
+          links = rich.links;
+        }
+      }
+    } catch {
+      sourceText = text;
+      links = [];
+      wholeLink = null;
+    }
     const baseId = `yy-b${++recordCounter}`;
-    const { parts, breaks } = splitForLLM(text);
+    const { parts, breaks } = links.length
+      ? { parts: [sourceText], breaks: [] }
+      : splitForLLM(text);
     const record = {
       baseId,
       el,
       groupId,
       partCount: parts.length,
       breaks,
+      links,
+      wholeLink,
       translations: new Map(),
         applied: false,
         wrapper: null,
@@ -1531,6 +1598,48 @@
     record.flowHosts = [];
   }
 
+  function createTranslationLink(link) {
+    const a = document.createElement('a');
+    try {
+      a.setAttribute('href', String(link.href || ''));
+      if (link.target) a.setAttribute('target', String(link.target));
+      if (link.rel) a.setAttribute('rel', String(link.rel));
+      if (link.title) a.setAttribute('title', String(link.title));
+      if (link.download) a.setAttribute('download', String(link.download));
+      if (link.className) a.className = String(link.className);
+      a.setAttribute('data-yy-link', 'true');
+    } catch {
+      // Original attributes may have been changed by the page; the href is best effort.
+    }
+    return a;
+  }
+
+  function appendLinkedTranslation(container, translated, links) {
+    const text = String(translated || '');
+    const byId = new Map((links || []).map((link) => [Number(link.id), link]));
+    const pairRe = /⟦\s*L\s*(\d+)\s*⟧([\s\S]*?)⟦\s*\/\s*L\s*\1\s*⟧/g;
+    let lastIndex = 0;
+    for (const match of text.matchAll(pairRe)) {
+      if (match.index > lastIndex) {
+        container.appendChild(document.createTextNode(stripLinkMarkers(text.slice(lastIndex, match.index))));
+      }
+      const link = byId.get(Number(match[1]));
+      if (link && match[2].trim()) {
+        const a = createTranslationLink(link);
+        a.textContent = match[2];
+        container.appendChild(a);
+      } else {
+        container.appendChild(document.createTextNode(stripLinkMarkers(match[2])));
+      }
+      lastIndex = match.index + match[0].length;
+    }
+    if (lastIndex < text.length) {
+      container.appendChild(document.createTextNode(stripLinkMarkers(text.slice(lastIndex))));
+    } else if (!text.length) {
+      container.textContent = '';
+    }
+  }
+
   function renderRecord(record, target) {
     if (record.applied) return;
     if (!record.el || !record.el.isConnected) return;
@@ -1556,7 +1665,15 @@
     trans.setAttribute('data-yy-target', String(target?.name || target?.code || ''));
     const targetLabel = target?.name || target?.code || '译文';
     trans.title = `译域译文 · ${targetLabel}`;
-    trans.textContent = translated;
+    if (record.wholeLink) {
+      const a = createTranslationLink(record.wholeLink);
+      a.textContent = translated;
+      trans.appendChild(a);
+    } else if (record.links?.length) {
+      appendLinkedTranslation(trans, translated, record.links);
+    } else {
+      trans.textContent = translated;
+    }
     hostWrap.append(source, trans);
     record.el.appendChild(hostWrap);
     record.originalNodes = originalNodes;

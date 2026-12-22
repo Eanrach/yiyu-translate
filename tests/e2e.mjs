@@ -550,6 +550,8 @@ async function main() {
         preText: codeText,
         inlineText: inlineCodeParagraph?.querySelector('.yy-translation')?.textContent || '',
         inlineCodeCount: inlineCodeParagraph?.querySelectorAll('code').length || 0,
+        inlineHref: inlineCodeParagraph?.querySelector('.yy-translation a[data-yy-link="true"]')?.getAttribute('href') || '',
+        inlineLinkText: inlineCodeParagraph?.querySelector('.yy-translation a[data-yy-link="true"]')?.textContent || '',
         translations: document.querySelectorAll('.yy-translation').length,
       };
     })()`);
@@ -559,6 +561,9 @@ async function main() {
     assert.match(docsInfo.inlineText, /sendResponse/);
     assert.match(docsInfo.inlineText, /true/);
     assert.ok(docsInfo.inlineCodeCount >= 1, 'original inline <code> is preserved in the bilingual source layer');
+    assert.equal(docsInfo.inlineHref, 'https://developer.chrome.com/docs/extensions/reference/api/storage');
+    assert.equal(docsInfo.inlineLinkText, '后台 Worker');
+    assert.doesNotMatch(docsInfo.inlineText, /[⟦⟧]/, 'link markers must not leak into the visible translation');
     const docsReqs = mock.requests.slice(docsAutoStartIndex).filter((r) => r.kind === 'analysis' || r.kind === 'translation');
     assert.equal(docsReqs[0].kind, 'analysis');
     assert.ok(docsReqs.some((r) => r.kind === 'translation' && /浏览器扩展开发/.test(r.system)));
@@ -593,6 +598,65 @@ async function main() {
     await cdp.evaluate(docsSession, overlayExpr(`root.getElementById('yy-pop-send').click(); return true;`));
     await cdp.waitFor(docsSession, `document.getElementById('posted-rich-comment')?.textContent === ${JSON.stringify(richExpected)}`, { label: 'rich comment posted after confirmation' });
     log('contenteditable comment box + div[role=button] submit verified');
+
+    // ---------------------------------------------------------------------
+    // Inline anchors survive translation in both partial and whole-block links.
+    // ---------------------------------------------------------------------
+    mock.setMode({ dropLinkMarkersOnce: true });
+    const linksStart = mock.requests.length;
+    const linksPage = await cdp.createTarget(`${mock.url}/links.html`);
+    const linksSession = linksPage.sessionId;
+    await cdp.waitFor(linksSession, `document.readyState === 'complete' && !!document.getElementById('yiyu-overlay-root')`);
+    await cdp.waitFor(linksSession, `document.querySelectorAll('#inline-links .yy-translation a[data-yy-link="true"]').length === 2 && !!document.querySelector('#whole-link .yy-translation a[data-yy-link="true"]')`, {
+      label: 'links fixture translated with clickable anchors', timeout: 20_000,
+    });
+    const linksInfo = await cdp.evaluate(linksSession, `(() => {
+      const inline = document.querySelector('#inline-links .yy-translation');
+      const whole = document.querySelector('#whole-link .yy-translation');
+      const wholeAnchor = whole?.querySelector('a[data-yy-link="true"]');
+      return {
+        inlineText: inline?.textContent || '',
+        anchors: [...(inline?.querySelectorAll('a[data-yy-link="true"]') || [])].map((a) => ({
+          href: a.getAttribute('href') || '',
+          text: a.textContent || '',
+        })),
+        whole: wholeAnchor ? {
+          href: wholeAnchor.getAttribute('href') || '',
+          text: wholeAnchor.textContent || '',
+          target: wholeAnchor.getAttribute('target') || '',
+          rel: wholeAnchor.getAttribute('rel') || '',
+          title: wholeAnchor.getAttribute('title') || '',
+          className: wholeAnchor.className || '',
+        } : null,
+        leaksMarkers: /[⟦⟧]/.test(document.querySelector('main').textContent),
+        sourceLinks: document.querySelectorAll('#inline-links .yy-source a, #whole-link .yy-source a').length,
+      };
+    })()`);
+    assert.equal(linksInfo.inlineText, '继续之前，请先阅读完整指南和常见问题。');
+    assert.deepEqual(linksInfo.anchors, [
+      { href: 'https://example.test/guide', text: '完整指南' },
+      { href: 'https://example.test/faq', text: '常见问题' },
+    ]);
+    assert.deepEqual(linksInfo.whole, {
+      href: 'https://example.test/start',
+      text: '从这份指南开始',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      title: 'Start here',
+      className: 'guide-link',
+    });
+    assert.equal(linksInfo.leaksMarkers, false);
+    assert.equal(linksInfo.sourceLinks, 3);
+    const linkTranslationRequest = mock.requests.slice(linksStart).find((r) => r.kind === 'translation'
+      && r.blocks.some((b) => /⟦L1⟧[\s\S]*⟦\/L1⟧/.test(b.text)));
+    assert.ok(linkTranslationRequest, 'inline link markers should be sent to the translator');
+    assert.ok(linkTranslationRequest.blocks.some((b) => b.text.includes('⟦L2⟧')));
+    assert.match(linkTranslationRequest.system, /行内链接标记/);
+    const linkTranslationRequests = mock.requests.slice(linksStart).filter((r) => r.kind === 'translation');
+    assert.ok(linkTranslationRequests.length >= 2, 'dropped link markers should trigger a marker-preserving retry');
+    assert.ok(linkTranslationRequests.some((r) => r.messages?.some((m) => m.role === 'user'
+      && m.content.includes('上一次回复没有完整保留源文本的行内链接标记'))), 'link-marker retry should explain the dropped markers');
+    log('inline links and whole-block links survive translation with hrefs and attributes preserved');
 
     // ---------------------------------------------------------------------
     // 11. Feed page: per-post colloquial mode, group context and term research.
@@ -635,6 +699,7 @@ async function main() {
         total: document.querySelectorAll('.yy-translation').length,
         promoted: document.querySelector('.promoted').querySelectorAll('.yy-translation').length,
         promotedTitle: document.querySelector('.promoted .post-title').textContent,
+        titleLinks: [...document.querySelectorAll('.feed-card:not(.promoted) .post-title .yy-translation a[data-yy-link="true"]')].map((a) => a.getAttribute('href')),
         mode: document.documentElement.dataset.yyDisplay,
       };
     })()`);
@@ -648,6 +713,7 @@ async function main() {
     assert.match(feedInfo.byCommunity['r/gaming'].title, /GG.*本命/);
     assert.match(feedInfo.byCommunity['r/gaming'].body, /削弱补丁/);
     assert.match(feedInfo.byCommunity['r/AskHistorians'].title, /中世纪/);
+    assert.deepEqual(feedInfo.titleLinks.sort(), ['#p1', '#p2', '#p3', '#p4']);
     log('feed mode translated 4 posts with colloquial phrasing; promoted card skipped');
 
     const feedReqs = mock.requests.slice(feedStart).filter((r) => r.kind === 'analysis' || r.kind === 'translation');

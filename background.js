@@ -511,11 +511,22 @@ function abortAllJobs() {
  * Translate a batch with the profile-aware instruction. Missing ids and
  * non-JSON replies are retried without re-sending already translated ids.
  */
+function linkMarkerSignature(text) {
+  const markers = String(text || '').match(/⟦\s*\/?\s*L\s*\d+\s*⟧/g) || [];
+  return markers.map((marker) => marker.replace(/\s+/g, '')).sort().join('|');
+}
+
+function linkMarkersPreserved(source, translated) {
+  if (!/⟦\s*L\s*\d+\s*⟧/.test(String(source || ''))) return true;
+  return linkMarkerSignature(source) === linkMarkerSignature(translated);
+}
+
 async function translateBatch(cfg, profile, target, blocks, feedContext, signal) {
   const collected = new Map();
   let missing = blocks.slice();
   let attempts = 0;
   let parseFailures = 0;
+  let markerRetry = false;
   while (missing.length && attempts < 3) {
     attempts += 1;
     const messages = attempts === 1
@@ -523,6 +534,9 @@ async function translateBatch(cfg, profile, target, blocks, feedContext, signal)
       : buildRetryMissingMessages(profile, target, missing, { feed: feedContext });
     if (parseFailures > 0) {
       messages[1].content += '\n\n重要：上一次回复不是合法 JSON。这一次务必只输出合法 JSON 对象，不要代码围栏或解释文字。';
+    }
+    if (markerRetry) {
+      messages[1].content += '\n\n重要：上一次回复没有完整保留源文本的行内链接标记。必须原样保留每个 ⟦L编号⟧ 和 ⟦/L编号⟧ 标记，只翻译标记之间的文字，不能遗漏、增改或换成 Markdown/HTML。请重新只输出这些 id 的合法 JSON 译文。';
     }
     const { content } = await chatCompletion({
       endpoint: cfg.endpoint,
@@ -544,11 +558,18 @@ async function translateBatch(cfg, profile, target, blocks, feedContext, signal)
       }
       throw error;
     }
+    let retryForMarkers = false;
     for (const block of missing) {
       const translated = map.get(block.id);
-      if (typeof translated === 'string' && translated.trim()) collected.set(block.id, translated.trim());
+      if (typeof translated !== 'string' || !translated.trim()) continue;
+      if (!linkMarkersPreserved(block.text, translated) && attempts < 2) {
+        retryForMarkers = true;
+        continue;
+      }
+      collected.set(block.id, translated.trim());
     }
     missing = missing.filter((block) => !collected.has(block.id));
+    markerRetry = retryForMarkers;
   }
   if (missing.length) {
     throw new LLMError('INCOMPLETE_TRANSLATION', `模型没有返回全部文本块的译文（仍缺 ${missing.length} 块），请重试。`);
