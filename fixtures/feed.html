@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home feed · Loop</title>
+  <meta name="description" content="A local mock social feed used to test colloquial feed-mode translation.">
+  <style>
+    :root { --bg: #f2f0eb; --card: #fffdf9; --ink: #1e2e2a; --muted: #73817b; --line: #e2dcd1; --jade: #0f7965; --accent: #c07a4c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+    a { color: inherit; text-decoration: none; }
+    .site { position: sticky; top: 0; z-index: 10; background: rgba(255,253,249,.94); border-bottom: 1px solid var(--line); backdrop-filter: blur(10px); }
+    .site-inner { max-width: 940px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 24px; }
+    .logo { font-size: 19px; font-weight: 850; letter-spacing: .08em; color: #163d34; }
+    .logo span { color: var(--accent); }
+    .nav { display: flex; gap: 18px; margin-left: auto; color: #6b7d76; font-size: 12px; font-weight: 650; }
+    .nav a:first-child { color: var(--jade); }
+    main { max-width: 760px; margin: 0 auto; padding: 24px 18px 50px; }
+    .feed-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 4px 3px 14px; }
+    .feed-head h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+    .feed-head span { color: #8a958e; font-size: 11px; }
+    .feed { display: grid; gap: 13px; }
+    .feed-card {
+      margin: 0; padding: 16px 18px 12px; border: 1px solid var(--line); border-radius: 16px;
+      background: var(--card); box-shadow: 0 15px 36px -32px rgba(22, 48, 41, .4);
+    }
+    .post-meta { display: flex; align-items: center; gap: 7px; color: #7c8b83; font-size: 11px; }
+    .avatar { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; background: #e4f0eb; color: #0f6b5a; font-size: 10px; font-weight: 800; }
+    .community { color: #1f5d4f; font-weight: 750; }
+    .sep { color: #b3b9b1; }
+    .flair { margin-left: 2px; padding: 2px 7px; border-radius: 999px; background: #f8eee3; color: #a36b42; font-size: 9.5px; font-weight: 700; }
+    .post-title { margin: 12px 0 0; font-size: 20px; line-height: 1.34; font-weight: 760; letter-spacing: -.012em; }
+    .post-title a:hover { color: #0e6e5b; }
+    .post-body { margin: 8px 0 0; color: #50645d; font-size: 14.5px; line-height: 1.65; }
+    .post-actions { display: flex; align-items: center; gap: 7px; margin-top: 12px; }
+    .post-actions button {
+      height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: #f3f0e8; color: #63766e;
+      font: 650 11px inherit; cursor: pointer;
+    }
+    .post-actions button:hover { background: #e9f2ed; color: #0f6b5a; }
+    .promoted { border-style: dashed; background: #faf6ee; }
+    .promoted .post-title { font-size: 17px; color: #6c715f; }
+    .promoted-badge { padding: 2px 7px; border-radius: 999px; background: #eee4d5; color: #947354; font-size: 9px; font-weight: 700; }
+    .spacer { flex: 1; }
+    @media (max-width: 620px) { .site-inner { padding: 12px 16px; } .nav { display: none; } .post-title { font-size: 18px; } }
+  </style>
+</head>
+<body>
+  <header class="site">
+    <div class="site-inner">
+      <div class="logo">LOOP <span>home</span></div>
+      <nav class="nav" aria-label="Primary"><a href="#feed">Home</a><a href="#popular">Popular</a><a href="#saved">Saved</a></nav>
+    </div>
+  </header>
+  <main>
+    <div class="feed-head"><h1>Your feed</h1><span>Fresh from communities you follow</span></div>
+    <section class="feed" id="feed" aria-label="Home feed">
+      <article class="feed-card" data-community="r/ProgrammerHumor" data-post-id="p1">
+        <header class="post-meta">
+          <span class="avatar" aria-hidden="true">P</span>
+          <a class="community" href="#r-programmerhumor">r/ProgrammerHumor</a>
+          <span class="sep">·</span><span>u/compiler_enjoyer</span><time datetime="2026-04-03T08:00:00Z">2h</time>
+        </header>
+        <h2 class="post-title"><a href="#p1">When the code works on the first try</a></h2>
+        <p class="post-body">No errors. No warnings. Just vibes.</p>
+        <footer class="post-actions"><button type="button" aria-label="Upvote">▲ 2.4k</button><button type="button" aria-label="Comment">💬 318</button><button type="button" aria-label="Share">↗ Share</button></footer>
+      </article>
+
+      <article class="feed-card" data-community="r/ChromeExtensions" data-post-id="p2">
+        <header class="post-meta">
+          <span class="avatar" aria-hidden="true">C</span>
+          <a class="community" href="#r-chromeextensions">r/ChromeExtensions</a>
+          <span class="sep">·</span><span>u/manifest_mayhem</span><time datetime="2026-04-03T07:20:00Z">3h</time>
+        </header>
+        <h2 class="post-title"><a href="#p2">MV3 service worker keeps dying — is chrome.runtime.onMessage the fix?</a></h2>
+        <p class="post-body">My listener works in dev but chrome.runtime.onMessage does nothing after the worker wakes up. Anyone else hit this in MV3?</p>
+        <footer class="post-actions"><button type="button" aria-label="Upvote">▲ 864</button><button type="button" aria-label="Comment">💬 142</button><button type="button" aria-label="Share">↗ Share</button></footer>
+      </article>
+
+      <article class="feed-card promoted" data-promoted="true" data-community="Promoted">
+        <header class="post-meta"><span class="promoted-badge">Promoted</span><span>CloudWidget</span></header>
+        <h2 class="post-title">Meet the new CloudWidget Pro</h2>
+        <p class="post-body">The all-in-one workspace your team will love.</p>
+        <footer class="post-actions"><button type="button" aria-label="Learn more">Learn more</button></footer>
+      </article>
+
+      <article class="feed-card" data-community="r/AskHistorians" data-post-id="p3">
+        <header class="post-meta">
+          <span class="avatar" aria-hidden="true">A</span>
+          <a class="community" href="#r-askhistorians">r/AskHistorians</a>
+          <span class="sep">·</span><span>u/archivist_at_large</span><time datetime="2026-04-03T06:10:00Z">4h</time>
+        </header>
+        <h2 class="post-title"><a href="#p3">How did medieval cities actually handle their waste?</a></h2>
+        <p class="post-body">I often read that medieval streets were rivers of sewage, but how did towns really deal with waste?</p>
+        <footer class="post-actions"><button type="button" aria-label="Upvote">▲ 1.1k</button><button type="button" aria-label="Comment">💬 89</button><button type="button" aria-label="Share">↗ Share</button></footer>
+      </article>
+
+      <article class="feed-card" data-community="r/gaming" data-post-id="p4">
+        <header class="post-meta">
+          <span class="avatar" aria-hidden="true">G</span>
+          <a class="community" href="#r-gaming">r/gaming</a>
+          <span class="flair">Discussion</span>
+          <span class="sep">·</span><span>u/patch_note_enjoyer</span><time datetime="2026-04-03T05:40:00Z">5h</time>
+        </header>
+        <h2 class="post-title"><a href="#p4">GG, that patch ruined my main — devs please buff</a></h2>
+        <p class="post-body">RIP my build. I finally got the combo down and now the nerf hammer arrives.</p>
+        <footer class="post-actions"><button type="button" aria-label="Upvote">▲ 3.7k</button><button type="button" aria-label="Comment">💬 501</button><button type="button" aria-label="Share">↗ Share</button></footer>
+      </article>
+    </section>
+  </main>
+  <script>
+    // Optional E2E variant: one very large first post that used to make the
+    // root selector choose a single <article> and translate only that post.
+    if (new URLSearchParams(location.search).has('dominant')) {
+      var card = document.querySelector('.feed-card[data-post-id="p1"]');
+      var body = card && card.querySelector('.post-body');
+      var extra = [
+        'You refresh the page expecting a disaster, but somehow it builds cleanly again. You will never trust it. A week later the same config breaks everything in production and nobody knows why.',
+        'The comments are split between people who have clearly never shipped anything and people who have shipped the exact same bug four times this quarter. Someone suggests deleting node_modules. Someone else suggests deleting the repository.',
+        'Somebody in the thread asks whether the bug is reproducible. The original author replies with a single screenshot, no context, and a shrug emoji. It gets four hundred upvotes. The next release fixes it by accident and introduces two new problems.',
+        'Nobody can agree on the root cause. One reply blames caching, another blames the framework, and a third insists it is a skill issue. Meanwhile the only thing that actually changed was a configuration value that nobody remembers setting.'
+      ];
+      var anchor = body;
+      for (var i = 0; anchor && i < extra.length; i++) {
+        var p = document.createElement('p');
+        p.className = 'post-body';
+        p.textContent = extra[i];
+        anchor.after(p);
+        anchor = p;
+      }
+    }
+  </script>
+</body>
+</html>

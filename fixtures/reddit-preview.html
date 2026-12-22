@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reddit-like feed preview · Loop</title>
+  <meta name="description" content="A local Reddit-like fixture for clamped post previews in feed cards.">
+  <style>
+    :root { --bg: #f2f0eb; --card: #fffdf9; --ink: #1e2e2a; --muted: #73817b; --line: #e2dcd1; --jade: #0f7965; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; }
+    shreddit-post { display: block; margin: 0 0 14px; padding: 16px 18px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 15px 36px -32px rgba(22, 48, 41, .4); }
+    .post-meta { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; margin-bottom: 8px; }
+    .community { color: #1f5d4f; font-weight: 750; }
+    [slot="title"] { display: block; font-size: 20px; line-height: 1.34; font-weight: 760; letter-spacing: -.012em; margin: 0 0 8px; }
+    [slot="text-body"] { color: #50645d; font-size: 14.5px; line-height: 1.65; }
+    [slot="text-body"] p { margin: 0; }
+    /* Deliberately mimic Reddit's feed preview clamping: the parent, or the
+       paragraph itself, collapses to two lines with a -webkit-box. */
+    .preview-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .clamp-self { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .actions { display: flex; gap: 7px; margin-top: 12px; }
+    .actions button { height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: #f3f0e8; color: #63766e; font: 650 11px inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <shreddit-post subreddit="ProgrammerHumor" post-type="text">
+      <div class="post-meta"><span class="community">r/ProgrammerHumor</span><span>·</span><span>u/compiler_enjoyer</span><time datetime="2026-04-03T08:00:00Z">2h</time></div>
+      <h2 slot="title">When the code works on the first try</h2>
+      <div slot="text-body" class="preview-clamp"><p>No errors. No warnings. Just vibes.</p></div>
+      <div class="actions"><button type="button" aria-label="Upvote">▲ 2.4k</button><button type="button" aria-label="Comment">💬 318</button><button type="button" aria-label="Share">↗ Share</button></div>
+    </shreddit-post>
+
+    <shreddit-post subreddit="ChromeExtensions" post-type="text">
+      <div class="post-meta"><span class="community">r/ChromeExtensions</span><span>·</span><span>u/manifest_mayhem</span><time datetime="2026-04-03T07:20:00Z">3h</time></div>
+      <h2 slot="title">MV3 service worker keeps dying — is chrome.runtime.onMessage the fix?</h2>
+      <div slot="text-body"><p class="clamp-self">My listener works in dev but chrome.runtime.onMessage does nothing after the worker wakes up. Anyone else hit this in MV3?</p></div>
+      <div class="actions"><button type="button" aria-label="Upvote">▲ 864</button><button type="button" aria-label="Comment">💬 142</button><button type="button" aria-label="Share">↗ Share</button></div>
+    </shreddit-post>
+
+    <shreddit-post subreddit="gaming" post-type="text">
+      <div class="post-meta"><span class="community">r/gaming</span><span>·</span><span>u/patch_note_enjoyer</span><time datetime="2026-04-03T05:40:00Z">5h</time></div>
+      <h2 slot="title">GG, that patch ruined my main — devs please buff</h2>
+      <div slot="text-body"><p>RIP my build. I finally got the combo down and now the nerf hammer arrives.</p></div>
+      <div class="actions"><button type="button" aria-label="Upvote">▲ 3.7k</button><button type="button" aria-label="Comment">💬 501</button><button type="button" aria-label="Share">↗ Share</button></div>
+    </shreddit-post>
+  </main>
+</body>
+</html>

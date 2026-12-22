@@ -1,0 +1,11 @@
+.tmp/
+node_modules/
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

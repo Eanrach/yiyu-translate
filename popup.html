@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>译域 · 领域感知网页翻译</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- ============================== MAIN VIEW ============================== -->
+    <div id="mainView">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+            <defs>
+              <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#16806C"/>
+                <stop offset="1" stop-color="#0A3B33"/>
+              </linearGradient>
+            </defs>
+            <rect width="40" height="40" rx="12" fill="url(#brandGrad)"/>
+            <circle cx="30.6" cy="9.6" r="2.5" fill="#F1BC88"/>
+            <text x="19.6" y="27.2" text-anchor="middle" font-size="21" font-weight="800"
+                  font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif" fill="#FBF6E9">译</text>
+          </svg>
+          <div class="brand-copy">
+            <h1>译域</h1>
+            <p>先读懂，再翻译</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="model-pill" id="modelPill" hidden></span>
+          <button class="icon-button" id="openSettingsBtn" type="button" aria-label="模型与偏好设置" title="模型与偏好设置">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3.1"></circle>
+              <path d="M19.3 13.6a1.7 1.7 0 0 0 .34 1.87l.06.06a2.05 2.05 0 1 1-2.9 2.9l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V20a2.05 2.05 0 1 1-4.1 0v-.09a1.72 1.72 0 0 0-1.12-1.57 1.7 1.7 0 0 0-1.87.34l-.06.06a2.05 2.05 0 1 1-2.9-2.9l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H4a2.05 2.05 0 1 1 0-4.1h.09a1.72 1.72 0 0 0 1.57-1.12 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2.05 2.05 0 1 1 2.9-2.9l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1.03-1.56V4a2.05 2.05 0 1 1 4.1 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2.05 2.05 0 1 1 2.9 2.9l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08c.25.55.79.98 1.56 1.07H20a2.05 2.05 0 1 1 0 4.1h-.09a1.7 1.7 0 0 0-1.56 1.03Z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- First run / not configured -->
+      <section class="onboarding" id="onboarding" hidden>
+        <div class="onboarding-eyebrow">DOMAIN-AWARE TRANSLATION</div>
+        <h2>先读懂，<br><span>再翻译。</span></h2>
+        <p class="onboarding-lead">接入你自己的 LLM。译域会在翻译前研判页面来源、主题领域、文章标题与文体，再把专属翻译指令交给模型。</p>
+        <div class="onboarding-steps">
+          <div><b>01</b><span>研判来源与领域</span></div>
+          <div><b>02</b><span>生成翻译指令</span></div>
+          <div><b>03</b><span>领域化翻译</span></div>
+        </div>
+        <button class="btn-on-dark" id="onboardingSetupBtn" type="button">
+          配置模型接入
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+        </button>
+        <p class="onboarding-foot">支持 OpenAI 兼容接口 · Endpoint 自定义 · 双语对照</p>
+      </section>
+
+      <!-- Unsupported page when configured -->
+      <section class="unsupported-card" id="unsupportedCard" hidden>
+        <div class="unsupported-mark" aria-hidden="true">∅</div>
+        <h2>这个页面暂不支持翻译</h2>
+        <p id="unsupportedReason">请在普通的 http / https 网页上使用译域。</p>
+        <p class="unsupported-foot">打开网页后，点击译域图标即可开始；你仍可以在右上角调整模型设置。</p>
+      </section>
+
+      <!-- Normal configured page -->
+      <div id="mainContent" hidden>
+        <section class="page-card" id="pageCard">
+          <div class="page-head">
+            <div class="favicon" id="pageFavicon" aria-hidden="true">
+              <img id="pageFaviconImg" alt="" hidden>
+              <span id="pageFaviconFallback">译</span>
+            </div>
+            <div class="page-copy">
+              <p class="page-eyebrow">当前页面</p>
+              <h2 class="page-title" id="pageTitle">—</h2>
+              <p class="page-sub" id="pageSub">—</p>
+            </div>
+          </div>
+
+          <div class="toggle-row">
+            <span class="row-icon output-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16"></path><path d="M4 12h10"></path><path d="M4 17.5h7"></path><path d="m17 14.5 2 2 3-3.5"></path></svg>
+            </span>
+            <div class="toggle-copy">
+              <div class="toggle-title">网页翻译 <span class="tag">输出</span></div>
+              <p class="toggle-desc" id="outputDesc">按页面领域研判后翻译正文</p>
+            </div>
+            <button class="switch" id="outputSwitch" type="button" role="switch" aria-checked="true" aria-label="网页翻译开关"><span></span></button>
+          </div>
+
+          <div class="toggle-row">
+            <span class="row-icon input-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-2.5 2v-9.5A7.5 7.5 0 0 1 11 4h1.5a7.5 7.5 0 0 1 7.5 7.5Z"></path><path d="M8 10h7"></path><path d="M8 13.5h4"></path></svg>
+            </span>
+            <div class="toggle-copy">
+              <div class="toggle-title">评论回译 <span class="tag">输入</span></div>
+              <p class="toggle-desc" id="inputDesc">在评论框输入时，自动译为页面源语言</p>
+            </div>
+            <button class="switch" id="inputSwitch" type="button" role="switch" aria-checked="true" aria-label="评论回译开关"><span></span></button>
+          </div>
+        </section>
+
+        <section class="control-card" aria-label="翻译偏好">
+          <div class="control-row">
+            <label class="control-label" for="targetSelect">译为</label>
+            <div class="select-wrap">
+              <select id="targetSelect" aria-label="目标语言"></select>
+              <span class="select-arrow" aria-hidden="true">⌄</span>
+            </div>
+            <span class="control-note" id="targetNote"></span>
+          </div>
+          <div class="control-row custom-target-row" id="customTargetRow" hidden>
+            <label class="control-label" for="customTargetInput">语言</label>
+            <input id="customTargetInput" class="text-input compact" type="text" maxlength="80" placeholder="例如：文言文 / 粤语 / Klingon" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="control-row">
+            <span class="control-label">显示</span>
+            <div class="segmented" role="radiogroup" aria-label="译文显示方式">
+              <button class="seg-btn" id="modeBilingual" type="button" role="radio" aria-checked="true" data-mode="bilingual">双语对照</button>
+              <button class="seg-btn" id="modeTranslation" type="button" role="radio" aria-checked="false" data-mode="translation">仅译文</button>
+            </div>
+            <span class="control-note" id="modeNote">原文与译文同时可见</span>
+          </div>
+        </section>
+
+        <div class="action-row" id="actionRow">
+          <button class="btn-primary" id="primaryBtn" type="button">
+            <span class="btn-icon" id="primaryIcon" aria-hidden="true"></span>
+            <span id="primaryLabel">翻译此页</span>
+          </button>
+          <button class="btn-secondary" id="retryBtn" type="button" hidden>
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.3"></path><path d="M20 4v7h-7"></path></svg>
+            重译
+          </button>
+        </div>
+
+        <div class="notice" id="noticeBox" role="status" hidden></div>
+
+        <section class="brief-card" id="briefCard" aria-live="polite"></section>
+      </div>
+
+      <footer class="privacy-note">
+        <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"></rect><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"></path></svg>
+        密钥只保存在本机，页面摘录仅发送至你设置的模型端点
+      </footer>
+    </div>
+
+    <!-- ============================== SETTINGS VIEW ============================== -->
+    <div id="settingsView" hidden>
+      <header class="topbar settings-topbar">
+        <button class="icon-button back-button" id="backToMainBtn" type="button" aria-label="返回翻译主页" title="返回">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 6-6 6 6 6"></path></svg>
+        </button>
+        <div class="settings-heading">
+          <h2>模型接入</h2>
+          <p>自带 Endpoint，让译域听见你的模型</p>
+        </div>
+        <span class="settings-dirty" id="dirtyBadge" hidden>未保存</span>
+      </header>
+
+      <div class="settings-body">
+        <section class="settings-card">
+          <div class="field-label-row">
+            <label class="field-label" for="endpointInput">API Endpoint</label>
+            <span class="field-tag">OpenAI 兼容</span>
+          </div>
+          <input id="endpointInput" class="text-input mono" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://api.openai.com/v1/chat/completions" aria-describedby="endpointHint">
+          <p class="field-hint" id="endpointHint">填写完整的 <code>/chat/completions</code> 地址；也可以填到 <code>/v1</code>，保存时会自动补全。</p>
+          <div class="preset-row" aria-label="快速填入常用端点">
+            <span class="preset-label">快速填入</span>
+            <button class="preset-chip" type="button" data-preset="deepseek">DeepSeek</button>
+            <button class="preset-chip" type="button" data-preset="openai">OpenAI</button>
+            <button class="preset-chip" type="button" data-preset="openrouter">OpenRouter</button>
+            <button class="preset-chip" type="button" data-preset="ollama">Ollama 本地</button>
+          </div>
+
+          <div class="field-block">
+            <label class="field-label" for="modelInput">模型名称</label>
+            <input id="modelInput" class="text-input mono" type="text" autocomplete="off" spellcheck="false"
+                   placeholder="例如 gpt-4o-mini / deepseek-chat / qwen2.5:7b">
+          </div>
+          <div class="field-block">
+            <div class="field-label-row">
+              <label class="field-label" for="apiKeyInput">API Key</label>
+              <span class="field-optional">本地模型可留空</span>
+            </div>
+            <div class="key-wrap">
+              <input id="apiKeyInput" class="text-input mono" type="password" autocomplete="off" spellcheck="false"
+                     placeholder="sk-…" aria-label="API Key">
+              <button class="key-toggle" id="toggleKeyBtn" type="button" aria-label="显示 API Key">显示</button>
+            </div>
+            <p class="field-hint">请求由扩展后台发出，Key 不会注入网页，也不会写入页面。</p>
+          </div>
+          <div class="http-warning" id="httpWarning" hidden>
+            <strong>非 HTTPS 端点</strong>
+            <span>密钥与内容会以明文经过网络，仅建议在本机或可信内网使用。</span>
+          </div>
+        </section>
+
+        <section class="settings-card">
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>自动翻译新页面</strong>
+              <p>打开网页时自动开始：先完成页面研判，再翻译正文。</p>
+            </div>
+            <button class="switch" id="autoTranslateSwitch" type="button" role="switch" aria-checked="false" aria-label="自动翻译新页面开关"><span></span></button>
+          </div>
+          <p class="field-hint">保存后生效，并会产生额外的模型调用费用。当前页面可在主页手动点击“翻译此页”。</p>
+        </section>
+
+        <section class="settings-card">
+          <div class="field-block">
+            <div class="field-label-row">
+              <label class="field-label" for="concurrencyInput">翻译并发</label>
+              <span class="field-optional">1–8，默认 4</span>
+            </div>
+            <input id="concurrencyInput" class="text-input short-input" type="number" inputmode="numeric"
+                   min="1" max="8" step="1" value="4" aria-describedby="concurrencyHint">
+            <p class="field-hint" id="concurrencyHint">同时发送的翻译请求数。信息流会按帖子并行翻译；接口限流或本地模型只能串行处理时，请调低到 1–2。</p>
+          </div>
+        </section>
+
+        <section class="privacy-card">
+          <span class="privacy-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.5 3.2 7.9 7.5 9.5 4.3-1.6 7.5-5 7.5-9.5V6L12 3Z"></path><path d="m9 12 2.1 2.1L15.3 10"></path></svg>
+          </span>
+          <p><strong>数据边界</strong>页面地址、标题与正文摘录会发送至你配置的 Endpoint；译域没有自有中转服务器，不收集浏览记录。API Key 保存在 Chrome 本地存储中。</p>
+        </section>
+
+        <div class="settings-message" id="settingsMessage" role="status" hidden></div>
+
+        <button class="discard-btn" id="discardChangesBtn" type="button" hidden>放弃未保存的修改</button>
+
+        <div class="settings-actions">
+          <button class="btn-outline" id="testConnectionBtn" type="button">
+            <span id="testLabel">测试连接</span>
+          </button>
+          <button class="btn-primary settings-save" id="saveSettingsBtn" type="button">
+            <span id="saveLabel">保存设置</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
