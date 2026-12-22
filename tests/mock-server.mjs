@@ -19,45 +19,32 @@ const MIME = {
   '.png': 'image/png',
 };
 
-const MOCK_LINK_RE = /⟦L(\d+)⟧([\s\S]*?)⟦\/L\1⟧/g;
+const MOCK_INLINE_PAIR_RE = /⟦\s*(YY\d{4,12})\s*([LK])\s*(\d+)\s*⟧([\s\S]*?)⟦\s*\/\s*\1\s*\2\s*\3\s*⟧/g;
+const MOCK_INLINE_TOKEN_RE = /⟦\s*\/?\s*YY\d{4,12}\s*[LK]\s*\d+\s*⟧/g;
 
-function stripMockLinkMarkers(text) {
-  return String(text || '').replace(MOCK_LINK_RE, '$2');
+function stripMockInlineMarkers(text) {
+  return String(text || '').replace(MOCK_INLINE_PAIR_RE, '$4').replace(MOCK_INLINE_TOKEN_RE, '');
 }
 
-function restoreMockLinkMarkers(source, translated, { technical, feedBatch }) {
-  const matches = [...String(source || '').matchAll(new RegExp(MOCK_LINK_RE.source, 'g'))];
-  if (!matches.length) return translated;
+function restoreMockInlineMarkers(source, translated, { technical, feedBatch }) {
+  const pairs = [...String(source || '').matchAll(MOCK_INLINE_PAIR_RE)]
+    .map((match) => ({ prefix: match[1], kind: match[2], id: match[3], inner: match[4] }));
+  if (!pairs.length) return translated;
   const labelToTranslation = (label) => (
     (feedBatch && FEED_ZH.get(normalizeMockKey(label)))
     || mockTranslation(label, { technical })
   );
-  const placements = [];
-  let cursor = 0;
-  let ok = true;
-  for (const match of matches) {
-    const labelTranslation = labelToTranslation(match[2]);
-    const index = String(translated).indexOf(labelTranslation, cursor);
-    if (index < 0) {
-      ok = false;
-      break;
-    }
-    placements.push({ id: match[1], labelTranslation, index });
-    cursor = index + labelTranslation.length;
-  }
-  if (!ok) {
-    return matches.length === 1
-      ? `⟦L${matches[0][1]}⟧${translated}⟦/L${matches[0][1]}⟧`
-      : translated;
-  }
   let out = '';
-  let last = 0;
-  for (const placement of placements) {
-    out += translated.slice(last, placement.index);
-    out += `⟦L${placement.id}⟧${placement.labelTranslation}⟦/L${placement.id}⟧`;
-    last = placement.index + placement.labelTranslation.length;
+  let cursor = 0;
+  for (const pair of pairs) {
+    const target = pair.kind === 'K' ? pair.inner : labelToTranslation(pair.inner);
+    let index = String(translated).indexOf(target, cursor);
+    if (index < 0) index = cursor;
+    out += translated.slice(cursor, index);
+    out += `⟦${pair.prefix}${pair.kind}${pair.id}⟧${target}⟦/${pair.prefix}${pair.kind}${pair.id}⟧`;
+    cursor = index + target.length;
   }
-  out += translated.slice(last);
+  out += translated.slice(cursor);
   return out;
 }
 
@@ -212,7 +199,7 @@ export async function startMockServer({ port = 0, latencyMs = 120 } = {}) {
   const modes = {
     analysisInvalid: false, failTranslations: false, unauthorized: false,
     analysisDelayMs: 0, translationDelayMs: 0,
-    dropLinkMarkersOnce: false,
+    dropInlineMarkersOnce: false,
   };
   let activeTranslationRequests = 0;
   let maxActiveTranslationRequests = 0;
@@ -297,17 +284,17 @@ export async function startMockServer({ port = 0, latencyMs = 120 } = {}) {
           return { status: 500, payload: { error: { message: 'Mock: translation backend temporarily unavailable.' } } };
         }
         const technical = isTechnicalBlocks(blocks) || system.includes('浏览器扩展开发');
-        const feedBatch = blocks.some((b) => FEED_ZH.has(normalizeMockKey(stripMockLinkMarkers(b.text))));
+        const feedBatch = blocks.some((b) => FEED_ZH.has(normalizeMockKey(stripMockInlineMarkers(b.text))));
         const payload = {
           translations: blocks.map((block) => {
-            const plainText = stripMockLinkMarkers(block.text);
+            const plainText = stripMockInlineMarkers(block.text);
             const translated = feedBatch
               ? (FEED_ZH.get(normalizeMockKey(plainText)) || `【模拟译文】${plainText}`)
               : mockTranslation(plainText, { technical });
-            let text = restoreMockLinkMarkers(block.text, translated, { technical, feedBatch });
-            if (modes.dropLinkMarkersOnce && /⟦\s*L\s*\d+\s*⟧/.test(block.text)) {
-              text = stripMockLinkMarkers(text);
-              modes.dropLinkMarkersOnce = false;
+            let text = restoreMockInlineMarkers(block.text, translated, { technical, feedBatch });
+            if (modes.dropInlineMarkersOnce && /⟦\s*YY\d{4,12}\s*[LK]\s*\d+\s*⟧/.test(block.text)) {
+              text = stripMockInlineMarkers(text);
+              modes.dropInlineMarkersOnce = false;
             }
             return { id: block.id, text };
           }),
@@ -432,7 +419,7 @@ export async function startMockServer({ port = 0, latencyMs = 120 } = {}) {
       modes.unauthorized = false;
       modes.analysisDelayMs = 0;
       modes.translationDelayMs = 0;
-      modes.dropLinkMarkersOnce = false;
+      modes.dropInlineMarkersOnce = false;
     },
     setMode(patch) {
       Object.assign(modes, patch);

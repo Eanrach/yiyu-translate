@@ -204,6 +204,11 @@ export const BIOMED_ZH = new Map([
   ['FAQ', '常见问题'],
   ['Read the full guide and the FAQ before continuing.', '继续之前，请先阅读完整指南和常见问题。'],
   ['Start with this guide', '从这份指南开始'],
+  ['Filtering Examples', '过滤示例'],
+  ['This paragraph is ordinary prose, so it should still be translated as a complete sentence.', '这一段是普通正文，所以仍应作为完整句子翻译。'],
+  ['Use chrome.storage.local to keep the API key on this device; the extension never sends that key to web pages.', '使用 chrome.storage.local 将 API key 保存在本机；扩展绝不会把该密钥发送给网页。'],
+  ['The release page at https://example.test/releases lists the archives for every published version.', 'https://example.test/releases 这个发布页面列出了每个已发布版本的压缩包。'],
+  ['Download the archive from https://example.test/releases before continuing with the longer setup steps.', '请在继续后续较长的设置步骤之前，从 https://example.test/releases 下载压缩包。'],
 ]);
 
 export const DOCS_ZH = new Map([

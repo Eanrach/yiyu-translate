@@ -552,6 +552,8 @@ async function main() {
         inlineCodeCount: inlineCodeParagraph?.querySelectorAll('code').length || 0,
         inlineHref: inlineCodeParagraph?.querySelector('.yy-translation a[data-yy-link="true"]')?.getAttribute('href') || '',
         inlineLinkText: inlineCodeParagraph?.querySelector('.yy-translation a[data-yy-link="true"]')?.textContent || '',
+        inlineSourceCode: [...(inlineCodeParagraph?.querySelectorAll('.yy-source code') || [])].map((code) => code.textContent),
+        inlineTranslationCode: [...(inlineCodeParagraph?.querySelectorAll('.yy-translation code') || [])].map((code) => code.textContent),
         translations: document.querySelectorAll('.yy-translation').length,
       };
     })()`);
@@ -564,6 +566,8 @@ async function main() {
     assert.equal(docsInfo.inlineHref, 'https://developer.chrome.com/docs/extensions/reference/api/storage');
     assert.equal(docsInfo.inlineLinkText, '后台 Worker');
     assert.doesNotMatch(docsInfo.inlineText, /[⟦⟧]/, 'link markers must not leak into the visible translation');
+    assert.deepEqual(docsInfo.inlineSourceCode, ['true', 'sendResponse']);
+    assert.deepEqual(docsInfo.inlineTranslationCode, ['true', 'sendResponse'], 'inline code should be restored verbatim inside the translation');
     const docsReqs = mock.requests.slice(docsAutoStartIndex).filter((r) => r.kind === 'analysis' || r.kind === 'translation');
     assert.equal(docsReqs[0].kind, 'analysis');
     assert.ok(docsReqs.some((r) => r.kind === 'translation' && /浏览器扩展开发/.test(r.system)));
@@ -602,7 +606,7 @@ async function main() {
     // ---------------------------------------------------------------------
     // Inline anchors survive translation in both partial and whole-block links.
     // ---------------------------------------------------------------------
-    mock.setMode({ dropLinkMarkersOnce: true });
+    mock.setMode({ dropInlineMarkersOnce: true });
     const linksStart = mock.requests.length;
     const linksPage = await cdp.createTarget(`${mock.url}/links.html`);
     const linksSession = linksPage.sessionId;
@@ -648,15 +652,56 @@ async function main() {
     assert.equal(linksInfo.leaksMarkers, false);
     assert.equal(linksInfo.sourceLinks, 3);
     const linkTranslationRequest = mock.requests.slice(linksStart).find((r) => r.kind === 'translation'
-      && r.blocks.some((b) => /⟦L1⟧[\s\S]*⟦\/L1⟧/.test(b.text)));
+      && r.blocks.some((b) => /⟦YY\d{4,12}L1⟧[\s\S]*⟦\/YY\d{4,12}L1⟧/.test(b.text)));
     assert.ok(linkTranslationRequest, 'inline link markers should be sent to the translator');
-    assert.ok(linkTranslationRequest.blocks.some((b) => b.text.includes('⟦L2⟧')));
-    assert.match(linkTranslationRequest.system, /行内链接标记/);
+    assert.ok(linkTranslationRequest.blocks.some((b) => /⟦YY\d{4,12}L2⟧/.test(b.text)));
+    assert.match(linkTranslationRequest.system, /行内链接与保留标记/);
     const linkTranslationRequests = mock.requests.slice(linksStart).filter((r) => r.kind === 'translation');
     assert.ok(linkTranslationRequests.length >= 2, 'dropped link markers should trigger a marker-preserving retry');
     assert.ok(linkTranslationRequests.some((r) => r.messages?.some((m) => m.role === 'user'
-      && m.content.includes('上一次回复没有完整保留源文本的行内链接标记'))), 'link-marker retry should explain the dropped markers');
+      && m.content.includes('上一次回复没有完整保留源文本的行内标记'))), 'inline-marker retry should explain the dropped markers');
     log('inline links and whole-block links survive translation with hrefs and attributes preserved');
+
+    // ---------------------------------------------------------------------
+    // Low-value blocks are skipped; literals inside real prose are protected.
+    // ---------------------------------------------------------------------
+    const noiseStart = mock.requests.length;
+    const noisePage = await cdp.createTarget(`${mock.url}/noise.html`);
+    const noiseSession = noisePage.sessionId;
+    await cdp.waitFor(noiseSession, `document.readyState === 'complete' && !!document.getElementById('yiyu-overlay-root')`);
+    await cdp.waitFor(noiseSession, `!!document.querySelector('#prose .yy-translation') && !!document.querySelector('#code-in-prose .yy-translation code[data-yy-literal="code"]') && !!document.querySelector('#url-link-in-prose .yy-translation a[data-yy-literal-link="true"]') && !!document.querySelector('#url-in-prose .yy-translation')`, {
+      label: 'noise fixture: prose translated with protected literals', timeout: 20_000,
+    });
+    const noiseInfo = await cdp.evaluate(noiseSession, `(() => {
+      const tr = (id) => document.getElementById(id)?.querySelector('.yy-translation');
+      const codeHost = document.getElementById('code-in-prose');
+      const urlLink = tr('url-link-in-prose')?.querySelector('a[data-yy-literal-link="true"]');
+      return {
+        prose: tr('prose')?.textContent || '',
+        translatedIds: ['url-line', 'code-list', 'dom-example', 'single-label', 'single-code'].filter((id) => !!tr(id)),
+        codeBefore: [...codeHost.querySelectorAll('.yy-source code')].map((n) => n.textContent),
+        codeAfter: [...(tr('code-in-prose')?.querySelectorAll('code[data-yy-literal="code"]') || [])].map((n) => n.textContent),
+        urlLinkHref: urlLink?.getAttribute('href') || '',
+        urlLinkText: urlLink?.textContent || '',
+        urlText: tr('url-in-prose')?.textContent || '',
+        leakedMarkers: [...document.querySelectorAll('.yy-translation')].some((n) => /[⟦⟧]|YY\\d{4,}/.test(n.textContent)),
+      };
+    })()`);
+    assert.equal(noiseInfo.prose, '这一段是普通正文，所以仍应作为完整句子翻译。');
+    assert.deepEqual(noiseInfo.translatedIds, [], 'URL-only lines, code-token lists, code examples and lone labels should be skipped');
+    assert.deepEqual(noiseInfo.codeBefore, ['chrome.storage.local']);
+    assert.deepEqual(noiseInfo.codeAfter, ['chrome.storage.local']);
+    assert.equal(noiseInfo.urlLinkHref, 'https://example.test/releases');
+    assert.equal(noiseInfo.urlLinkText, 'https://example.test/releases');
+    assert.match(noiseInfo.urlText, /https:\/\/example\.test\/releases/);
+    assert.match(noiseInfo.urlText, /这个发布页面列出了/);
+    assert.equal(noiseInfo.leakedMarkers, false);
+    const noiseBlocks = mock.requests.slice(noiseStart).filter((r) => r.kind === 'translation').flatMap((r) => r.blocks || []);
+    assert.ok(noiseBlocks.some((b) => /⟦YY\d+K\d+⟧chrome\.storage\.local⟦\//.test(b.text)), 'inline code should be wrapped in a keep marker for the translator');
+    assert.ok(noiseBlocks.some((b) => /⟦YY\d+K\d+⟧https:\/\/example\.test\/releases⟦\//.test(b.text)), 'URL literals inside prose should be protected');
+    assert.ok(!noiseBlocks.some((b) => /product_name|ambiguous_term|DOM 结构示例|发布包下载/.test(b.text)), 'filtered blocks must not be sent to the model');
+    assert.ok(mock.requests.slice(noiseStart).filter((r) => r.kind === 'translation').some((r) => /保留标记/.test(r.system)));
+    log('noise filter: skipped URL lines, code lists, code examples and lone labels; preserved inline code and URL literals in prose');
 
     // ---------------------------------------------------------------------
     // 11. Feed page: per-post colloquial mode, group context and term research.

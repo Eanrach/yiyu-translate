@@ -511,14 +511,14 @@ function abortAllJobs() {
  * Translate a batch with the profile-aware instruction. Missing ids and
  * non-JSON replies are retried without re-sending already translated ids.
  */
-function linkMarkerSignature(text) {
-  const markers = String(text || '').match(/⟦\s*\/?\s*L\s*\d+\s*⟧/g) || [];
+function inlineMarkerSignature(text) {
+  const markers = String(text || '').match(/⟦\s*\/?\s*YY\d{4,12}\s*[LK]\s*\d+\s*⟧/g) || [];
   return markers.map((marker) => marker.replace(/\s+/g, '')).sort().join('|');
 }
 
-function linkMarkersPreserved(source, translated) {
-  if (!/⟦\s*L\s*\d+\s*⟧/.test(String(source || ''))) return true;
-  return linkMarkerSignature(source) === linkMarkerSignature(translated);
+function inlineMarkersPreserved(source, translated) {
+  if (!/⟦\s*YY\d{4,12}\s*[LK]\s*\d+\s*⟧/.test(String(source || ''))) return true;
+  return inlineMarkerSignature(source) === inlineMarkerSignature(translated);
 }
 
 async function translateBatch(cfg, profile, target, blocks, feedContext, signal) {
@@ -536,7 +536,7 @@ async function translateBatch(cfg, profile, target, blocks, feedContext, signal)
       messages[1].content += '\n\n重要：上一次回复不是合法 JSON。这一次务必只输出合法 JSON 对象，不要代码围栏或解释文字。';
     }
     if (markerRetry) {
-      messages[1].content += '\n\n重要：上一次回复没有完整保留源文本的行内链接标记。必须原样保留每个 ⟦L编号⟧ 和 ⟦/L编号⟧ 标记，只翻译标记之间的文字，不能遗漏、增改或换成 Markdown/HTML。请重新只输出这些 id 的合法 JSON 译文。';
+      messages[1].content += '\n\n重要：上一次回复没有完整保留源文本的行内标记。必须原样保留每个 ⟦YY数字前缀L编号⟧、⟦/YY数字前缀L编号⟧、⟦YY数字前缀K编号⟧、⟦/YY数字前缀K编号⟧ 标记及其中的原文字，不能遗漏、增改或换成 Markdown/HTML。L 标记内只翻译文字，K 标记内原样保留。请重新只输出这些 id 的合法 JSON 译文。';
     }
     const { content } = await chatCompletion({
       endpoint: cfg.endpoint,
@@ -562,7 +562,7 @@ async function translateBatch(cfg, profile, target, blocks, feedContext, signal)
     for (const block of missing) {
       const translated = map.get(block.id);
       if (typeof translated !== 'string' || !translated.trim()) continue;
-      if (!linkMarkersPreserved(block.text, translated) && attempts < 2) {
+      if (!inlineMarkersPreserved(block.text, translated) && attempts < 2) {
         retryForMarkers = true;
         continue;
       }
