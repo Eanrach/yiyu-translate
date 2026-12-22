@@ -806,6 +806,18 @@
     return false;
   }
 
+  function isProtectedRepositoryMeta(el) {
+    try {
+      if (!el.closest?.('li[itemprop="owns"], [itemtype$="schema.org/Code"]')) return false;
+      if (el.closest?.('h1, h2, h3, h4, h5, h6, [itemprop="description"]')) return false;
+      // GitHub's repository-list metadata row: programming language, license
+      // and relative update time. It is page chrome, not prose to translate.
+      return !!el.querySelector?.('[itemprop="programmingLanguage"], relative-time, time');
+    } catch {
+      return false;
+    }
+  }
+
   function shouldTranslateBlock(el, rich) {
     const prose = inlineProseText(rich.text);
     const cjk = (prose.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length;
@@ -815,6 +827,7 @@
     if (!letters) return false;
     const heading = /^H[1-6]$/.test(el.tagName) || el.getAttribute('role') === 'heading';
     if (isProtectedNameHeading(el)) return false;
+    if (isProtectedRepositoryMeta(el)) return false;
     if (heading) {
       const nameWords = prose.toLowerCase().match(/[a-zà-öø-ÿ][a-zà-öø-ÿ'’\-]*/g) || [];
       if (nameWords.length === 2 && nameWords[0] === nameWords[1]) return false;

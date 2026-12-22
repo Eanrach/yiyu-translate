@@ -1264,8 +1264,9 @@ async function main() {
         zhDescriptionWrap: wrapped('#repo-description-zh'),
         mixedDescriptionWrap: wrapped('#repo-description-mixed'),
         repoHeadingWraps: [...document.querySelectorAll('.repo-list h3')].filter((h3) => h3.querySelector('.yy-wrap, .yy-translation')).length,
+        metadataWraps: [...document.querySelectorAll('.repo-list .repo-meta')].filter((meta) => meta.querySelector('.yy-wrap, .yy-translation')).length,
+        metadataText: [...document.querySelectorAll('.repo-list .repo-meta')].map((meta) => meta.innerText.replace(/\\s+/g, ' ').trim()),
         englishDescription: q('#repo-description-en .yy-translation')?.textContent || '',
-        translations: document.querySelectorAll('#main .yy-translation').length,
         leaksMarkers: /[⟦⟧]/.test(q('main').innerText),
       };
     })()`);
@@ -1275,6 +1276,12 @@ async function main() {
     assert.equal(ghInfo.zhDescriptionWrap, false, 'target-language repository description must not be translated');
     assert.equal(ghInfo.mixedDescriptionWrap, false, 'Chinese description with product names must not be translated');
     assert.equal(ghInfo.repoHeadingWraps, 0, 'repository-name headings must not be translated');
+    assert.equal(ghInfo.metadataWraps, 0, 'repository language/license/updated metadata rows must not be translated');
+    assert.deepEqual(ghInfo.metadataText, [
+      'JavaScript MIT License Updated Dec 22, 2026',
+      'JavaScript MIT License Updated Dec 20, 2026',
+      'TypeScript MIT License Updated Aug 17, 2026',
+    ]);
     assert.match(ghInfo.englishDescription, /一个轻量级助手/);
     assert.equal(ghInfo.leaksMarkers, false);
     const ghRequests = mock.requests.slice(ghStart);
@@ -1283,7 +1290,8 @@ async function main() {
     assert.match(ghSentText, /A lightweight helper that keeps your browser session alive/);
     assert.doesNotMatch(ghSentText, /一个用于整理和复用翻译术语表的中文仓库|AI 资产治理平台|这是用于测试的中文仓库描述/);
     assert.doesNotMatch(ghSentText, /sampleuser|translation-helper|session-helper|mixed-notes/);
-    log('GitHub-style mixed page skips target-language descriptions, usernames and repository-name headings');
+    assert.doesNotMatch(ghSentText, /MIT License|Updated Dec|programmingLanguage/i);
+    log('GitHub-style mixed page skips target-language descriptions, usernames, repository-name headings and metadata rows');
 
     // ---------------------------------------------------------------------
      // 17. Reddit-like feed cards with -webkit-line-clamp previews: content

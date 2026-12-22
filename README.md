@@ -26,7 +26,9 @@
 
 **v1.3.7 修复**：混合语言页面现在也逐块过滤目标语言内容。即使页面主体被判为其他语言（例如 GitHub 的英文界面），已有的简体中文仓库描述也不会再次送给模型；中文多语言列表不会再因夹有 `Русский`、`한국어` 等语言名称而被误判为外语。GitHub 个人资料页和仓库列表里的显示名、用户名、仓库名标题不再翻译；英文仓库描述仍正常翻译。
 
-当前版本：**1.3.7**
+**v1.3.8 修复**：GitHub 仓库列表里的元数据行（编程语言、许可证、更新时间，例如 `JavaScript MIT License Updated Dec 22, 2026`）不再送翻。仓库描述仍按原文语言处理：英文描述照样翻译，已是目标语言的描述跳过。
+
+当前版本：**1.3.8**
 
 - GitHub 仓库：https://github.com/Eanrach/yiyu-translate
 - 完整使用说明：https://github.com/Eanrach/yiyu-translate/blob/main/README.md
@@ -261,7 +263,7 @@ v1.3.6 的统一处理：
 
 已知边界：如果站点把虚拟列表的同一个已处理元素原地复用并只改其文字节点，或正文位于 Shadow DOM，当前基于 `processedElements` 的收集器仍可能跳过它，需要手动点击重译；后台复用页面画像做增量翻译，不会为新出现的帖子重新研判社区语气与专名。
 
-### 15. 混合语言页面的目标语言过滤与名称保护（v1.3.7）
+### 15. 混合语言页面的目标语言过滤与名称保护（v1.3.7–v1.3.8）
 
 GitHub 个人仓库列表页是典型的混合语言页面：页面外壳是英文，仓库名和用户名在标题里，一部分仓库描述是中文（已经是目标语言），另一部分是英文。此前有两个问题叠加：
 
@@ -277,7 +279,9 @@ v1.3.7 的处理：
 
 新增 `github-repos.html` fixture（英文界面 + 中文/英文描述 + 资料名和仓库名标题）。E2E 验证：页面主体不是目标语言且仍需研判；3 个已是中文的描述被本地过滤；英文仓库描述被翻译；显示名、用户名、仓库名标题没有译文 DOM，也没有出现在 translation 请求的块里。本仓库 README 中的多语言目标语言列表被判定为目标语言，不再送翻。
 
-已知边界：名称保护依赖常见的语义属性（GitHub 当前的 DOM）；若站点改版或自定义模板去掉这些属性，自动判断可能依赖标题文字的启发式。英文界面里的仓库元数据（编程语言、许可证、更新时间等）不属于本次名称/描述修复范围。
+**v1.3.8 补充——仓库元数据行**：GitHub 仓库列表的元数据块（`div.f6.color-fg-muted`，包含 `span[itemprop="programmingLanguage"]`、许可证文本和 `<relative-time>`）只用于展示语言、许可证与更新时间，不属于正文。`isProtectedRepositoryMeta` 在 `li[itemprop="owns"]` / `[itemtype$="schema.org/Code"]` 仓库条目内，识别包含 `[itemprop="programmingLanguage"]` 或 `relative-time`/`time` 的块并直接跳过；仓库描述所在的 `[itemprop="description"]` 不受影响。这样 `JavaScript MIT License Updated Dec 22, 2026` 这类行保持原文，英文仓库描述仍正常翻译。
+
+已知边界：名称保护依赖常见的语义属性（GitHub 当前的 DOM）；若站点改版或自定义模板去掉这些属性，自动判断可能依赖标题文字的启发式。元数据过滤只针对仓库条目内可识别的语言/许可证/时间块，不会跳过普通正文里提到这些词或日期的句子。
 
 ## 安装
 
@@ -290,7 +294,7 @@ v1.3.7 的处理：
 
 ### 使用发布压缩包
 
-`release/yiyu-translate-1.3.7.zip` 是同一份扩展的安装包。解压到固定目录后，在 `chrome://extensions/` 选择“加载已解压的扩展程序”并选择解压目录里的 `manifest.json` 所在层即可。Chrome 以加载时的目录读取扩展文件，之后不要随意移动这个目录。
+`release/yiyu-translate-1.3.8.zip` 是同一份扩展的安装包。解压到固定目录后，在 `chrome://extensions/` 选择“加载已解压的扩展程序”并选择解压目录里的 `manifest.json` 所在层即可。Chrome 以加载时的目录读取扩展文件，之后不要随意移动这个目录。
 
 本项目不需要 `npm install`、打包或本地服务器，所有代码均为浏览器可直接执行的 ES Module / 原生 JavaScript。
 
@@ -387,7 +391,7 @@ node tests/e2e.mjs
 21. 新增 `noise.html` fixture：断言 URL 资源行、代码标识符列表、DOM 代码示例、单个英文标签不生成译文也不进入模型请求；断言正文内的 `<code>` 被保留为原文字面量（模板里用 `K` 标记）并在译文里按 `<code>` 元素还原，URL 字面量在正文中保持可读，所有行内标记不泄漏到界面。
 22. 将同一页面重新导航一次，断言第一次研判有 analysis 请求、第二次复用短期画像缓存时没有新的 analysis 请求但仍有 translation 请求；链接用例同时断言行内链接和整块链接的 computed color 与原链接一致。
 23. 新增 `discourse-list.html`：先验证两行 Discourse 主题列表初始译文；再追加两个 `<tr class="topic-list-item">`，断言 4 行都有译文、新行标题与原文链接正确、只新增 2 段、不重跑研判。新增 `lazy-list.html`：普通非 Discourse 文章页完成后追加含 `<h2>`/`<p>` 的 `<section>`，同样断言新增 2 段自动补译且没有 analysis 请求。
-24. 新增 `github-repos.html`（英文界面 + 3 条中文/英文仓库描述 + 资料名与仓库名标题）：断言页面主体不是目标语言但仍有 analysis 请求；3 条已是目标语言的描述被 `languageDecision` 计为跳过且没有译文 DOM；英文仓库描述翻译成功；显示名、用户名和仓库名标题没有译文 DOM，也不在 translation 请求的块中。
+24. 新增 `github-repos.html`（英文界面 + 3 条中文/英文仓库描述 + 资料名与仓库名标题 + 模拟 GitHub 的 `programmingLanguage` / `relative-time` 元数据行）：断言页面主体不是目标语言但仍有 analysis 请求；3 条已是目标语言的描述被 `languageDecision` 计为跳过且没有译文 DOM；英文仓库描述翻译成功；显示名、用户名、仓库名标题和元数据行没有译文 DOM，也不在 translation 请求的块中。
 
 **关于浏览器**：官方品牌版 Chrome 137+ 在部分平台上会忽略命令行的 `--load-extension`，因此端到端脚本默认查找 `.tmp/cft/extracted/chrome-win64/chrome.exe`（本机测试用的 Chrome for Testing）。在别的机器上，请从 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 下载同版本或更新版本的 Chrome for Testing，并把 `CHROME_PATH` 环境变量设为它的 `chrome.exe` 路径：
 
