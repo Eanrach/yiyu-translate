@@ -537,8 +537,11 @@ function detectLanguageLocal(text) {
 /**
  * Decide locally whether translation is needed before any analyst call.
  * - Target-language-primary page with no foreign blocks: skipAll=true (zero LLM calls).
- * - Target-language-primary page with foreign blocks: keep only those blocks.
- * - Other pages: keep all blocks, exactly like the previous pipeline.
+ * - Any page, including mixed-language pages whose primary language is not the
+ *   target: drop blocks that are already in the target language. English UI
+ *   around Chinese GitHub descriptions, for example, must not retranslate the
+ *   Chinese descriptions.
+ * - Foreign blocks still go through the normal analyst/translation pipeline.
  */
 async function planLanguageRouting(evidence, blocks, target) {
   const targetKey = targetKeyFor(target);
@@ -560,9 +563,6 @@ async function planLanguageRouting(evidence, blocks, target) {
     const primary = choosePrimaryLanguage(pageDet, evidence?.language?.code || evidence?.language?.htmlLang || '');
     if (!primary) return { ...empty, primary: null };
     const primaryIsTarget = primary.key === targetKey;
-    if (!primaryIsTarget) {
-      return { ...empty, available: true, primary, primaryIsTarget: false };
-    }
     const detections = await Promise.all(blocks.map((block) => detectLanguageLocal(block.text)));
     const kept = [];
     for (let i = 0; i < blocks.length; i += 1) {
@@ -572,7 +572,7 @@ async function planLanguageRouting(evidence, blocks, target) {
     return {
       available: true,
       primary,
-      primaryIsTarget: true,
+      primaryIsTarget,
       skipAll: kept.length === 0,
       blocks: kept,
       totalBlocks: blocks.length,
@@ -586,6 +586,13 @@ async function planLanguageRouting(evidence, blocks, target) {
 
 function routingSummary(plan, blocks, target) {
   if (!plan?.available) return null;
+  const selectedBlocks = plan.skipAll ? 0 : plan.blocks.length;
+  const skippedBlocks = blocks.length - selectedBlocks;
+  const decision = plan.skipAll
+    ? (plan.primaryIsTarget ? 'skip_same_language' : 'skip_target_language_blocks')
+    : (plan.primaryIsTarget
+      ? 'mixed_foreign_fragments'
+      : (skippedBlocks > 0 ? 'filtered_target_language_blocks' : 'translate_page'));
   return {
     local: true,
     primaryLanguage: plan.primary?.code || '',
@@ -595,9 +602,9 @@ function routingSummary(plan, blocks, target) {
     targetLanguageKey: targetKeyFor(target),
     primaryIsTarget: !!plan.primaryIsTarget,
     totalBlocks: blocks.length,
-    selectedBlocks: plan.primaryIsTarget ? (plan.skipAll ? 0 : plan.blocks.length) : blocks.length,
-    skippedBlocks: plan.primaryIsTarget ? (plan.skipAll ? blocks.length : plan.totalBlocks - plan.blocks.length) : 0,
-    decision: plan.skipAll ? 'skip_same_language' : (plan.primaryIsTarget ? 'mixed_foreign_fragments' : 'translate_page'),
+    selectedBlocks,
+    skippedBlocks,
+    decision,
   };
 }
 
@@ -894,25 +901,14 @@ async function runJob(job) {
     const languagePlan = await planLanguageRouting(extraction.evidence, extractedBlocks, target);
     const languageDecision = routingSummary(languagePlan, extractedBlocks, target);
     const localTargetPage = languagePlan.available && languagePlan.primaryIsTarget;
-    if (localTargetPage && languagePlan.skipAll) {
-      await updateTabState(tabId, {
-        status: 'skipped',
-        jobId: job.id,
-        profile: null,
-        target: serializeTarget(target),
-        progress: emptyProgress(),
-        error: null,
-        notice: `页面内容已是${target.name}（本地语言检测，未调用模型）。`,
-        languageDecision,
-      }, { content: true });
-      return;
-    }
-    const blocks = localTargetPage ? languagePlan.blocks : extractedBlocks;
+    // Per-block routing also applies when the page-level primary language is
+    // not the target (e.g. GitHub's English chrome around Chinese text).
+    const blocks = languagePlan.available ? languagePlan.blocks : extractedBlocks;
     if (!blocks.length) {
       await updateTabState(tabId, {
         status: 'skipped', jobId: job.id, profile: null, target: serializeTarget(target),
         progress: emptyProgress(), error: null,
-        notice: `页面内容已是${target.name}（本地语言检测，未调用模型）。`,
+        notice: `${localTargetPage ? '页面内容' : '可读内容'}已是${target.name}（本地语言检测，未调用模型）。`,
         languageDecision,
       }, { content: true });
       return;
@@ -920,6 +916,8 @@ async function runJob(job) {
     let localLanguageNotice = '';
     if (localTargetPage) {
       localLanguageNotice = `页面主体已是${target.name}（本地判断）；仅翻译其中 ${blocks.length} 个外语片段。`;
+    } else if (languagePlan.available && blocks.length < extractedBlocks.length) {
+      localLanguageNotice = `已跳过 ${extractedBlocks.length - blocks.length} 个已是${target.name}的文本块。`;
     }
 
     profile = await getCachedProfile(tabId, job.url, target, extraction.evidence);
@@ -1062,8 +1060,8 @@ async function startIncrementalTranslation(tabId) {
   const languagePlan = await planLanguageRouting(extraction.evidence, extractedBlocks, target);
   const languageDecision = routingSummary(languagePlan, extractedBlocks, target);
   const localTargetPage = languagePlan.available && languagePlan.primaryIsTarget;
-  if (localTargetPage && languagePlan.skipAll) return { ok: true, started: false, skipped: true };
-  const blocks = localTargetPage ? languagePlan.blocks : extractedBlocks;
+  if (languagePlan.available && languagePlan.skipAll) return { ok: true, started: false, skipped: true };
+  const blocks = languagePlan.available ? languagePlan.blocks : extractedBlocks;
   if (!blocks.length) return { ok: true, started: false, skipped: true };
 
   const profile = applyContentMode((await getCachedProfile(tabId, tab.url, target, extraction.evidence)) || previous.profile, extraction.evidence);

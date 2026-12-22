@@ -1224,6 +1224,68 @@ async function main() {
     log('late-loaded Discourse topic rows and generic lazy-loaded article cards translate incrementally');
 
     // ---------------------------------------------------------------------
+    // 16c. GitHub-style mixed-language page. The page-level primary language
+    //      is English (so it still needs an analyst), but three descriptions
+    //      are already in the target language. The h1/h3 name headings contain
+    //      the username and repository identifiers. Neither may be translated.
+    // ---------------------------------------------------------------------
+    const ghStart = mock.requests.length;
+    const ghPage = await cdp.createTarget(`${mock.url}/github-repos.html`);
+    const ghSession = ghPage.sessionId;
+    await cdp.waitFor(ghSession, `document.readyState === 'complete' && !!document.getElementById('yiyu-overlay-root')`);
+    const ghTabId = await cdp.evaluate(popupSession, `(async () => (await chrome.tabs.query({})).find(t => t.url && t.url.includes('/github-repos.html'))?.id)()`);
+    assert.ok(ghTabId, 'GitHub-like fixture tab should be visible');
+    let ghState = null;
+    for (let i = 0; i < 180; i += 1) {
+      const res = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${ghTabId} })).state)()`);
+      if (res && (res.status === 'done' || res.status === 'error' || res.status === 'skipped')) {
+        ghState = res;
+        break;
+      }
+      await sleep(100);
+    }
+    assert.ok(ghState, 'GitHub-like fixture should reach a terminal state');
+    assert.equal(ghState.status, 'done', JSON.stringify(ghState.error || {}));
+    assert.equal(ghState.languageDecision.local, true);
+    assert.equal(ghState.languageDecision.primaryIsTarget, false, 'the English-page hint must not disable per-block filtering');
+    assert.equal(ghState.languageDecision.decision, 'filtered_target_language_blocks');
+    assert.equal(ghState.languageDecision.skippedBlocks, 3, 'only the three already-Chinese descriptions should be skipped');
+    assert.equal(ghState.languageDecision.selectedBlocks, ghState.languageDecision.totalBlocks - 3);
+    await cdp.waitFor(ghSession, `!!document.querySelector('#repo-description-en .yy-translation')`, {
+      label: 'English repository description translated on mixed GitHub page', timeout: 12_000,
+    });
+    const ghInfo = await cdp.evaluate(ghSession, `(() => {
+      const q = (selector) => document.querySelector(selector);
+      const wrapped = (selector) => !!q(selector)?.querySelector('.yy-wrap, .yy-translation');
+      return {
+        profileWrap: wrapped('#profile-names'),
+        profileText: q('#profile-names')?.innerText.replace(/\\s+/g, ' ').trim() || '',
+        bioWrap: wrapped('#profile-bio'),
+        zhDescriptionWrap: wrapped('#repo-description-zh'),
+        mixedDescriptionWrap: wrapped('#repo-description-mixed'),
+        repoHeadingWraps: [...document.querySelectorAll('.repo-list h3')].filter((h3) => h3.querySelector('.yy-wrap, .yy-translation')).length,
+        englishDescription: q('#repo-description-en .yy-translation')?.textContent || '',
+        translations: document.querySelectorAll('#main .yy-translation').length,
+        leaksMarkers: /[⟦⟧]/.test(q('main').innerText),
+      };
+    })()`);
+    assert.equal(ghInfo.profileWrap, false, 'profile display name and username must not be wrapped for translation');
+    assert.equal(ghInfo.profileText, 'sampleuser sampleuser');
+    assert.equal(ghInfo.bioWrap, false, 'target-language profile bio must not be translated');
+    assert.equal(ghInfo.zhDescriptionWrap, false, 'target-language repository description must not be translated');
+    assert.equal(ghInfo.mixedDescriptionWrap, false, 'Chinese description with product names must not be translated');
+    assert.equal(ghInfo.repoHeadingWraps, 0, 'repository-name headings must not be translated');
+    assert.match(ghInfo.englishDescription, /一个轻量级助手/);
+    assert.equal(ghInfo.leaksMarkers, false);
+    const ghRequests = mock.requests.slice(ghStart);
+    assert.equal(ghRequests.filter((r) => r.kind === 'analysis').length, 1, 'the mixed page still uses the analyst for its English content');
+    const ghSentText = ghRequests.filter((r) => r.kind === 'translation').flatMap((r) => r.blocks.map((b) => b.text)).join('\n');
+    assert.match(ghSentText, /A lightweight helper that keeps your browser session alive/);
+    assert.doesNotMatch(ghSentText, /一个用于整理和复用翻译术语表的中文仓库|AI 资产治理平台|这是用于测试的中文仓库描述/);
+    assert.doesNotMatch(ghSentText, /sampleuser|translation-helper|session-helper|mixed-notes/);
+    log('GitHub-style mixed page skips target-language descriptions, usernames and repository-name headings');
+
+    // ---------------------------------------------------------------------
      // 17. Reddit-like feed cards with -webkit-line-clamp previews: content
     //     must not squeeze together and translation-only must hide the source.
     // ---------------------------------------------------------------------

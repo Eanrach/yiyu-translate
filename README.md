@@ -24,7 +24,9 @@
 
 **v1.3.6 修复**：滚动后延迟加载的新内容不再只有信息流卡片和 Discourse 主题帖会被补译。Discourse 分类/列表页追加的 `<tr class="topic-list-item">` 主题行，以及普通文章、社区页懒加载的新卡片/段落，现在都会被观察器发现并自动增量补译；复用已有页面画像，只翻译新增块，不重跑研判。监听会忽略本扩展的译文 DOM、浮层、导航页脚和 `pre` 等不可译区域。
 
-当前版本：**1.3.6**
+**v1.3.7 修复**：混合语言页面现在也逐块过滤目标语言内容。即使页面主体被判为其他语言（例如 GitHub 的英文界面），已有的简体中文仓库描述也不会再次送给模型；中文多语言列表不会再因夹有 `Русский`、`한국어` 等语言名称而被误判为外语。GitHub 个人资料页和仓库列表里的显示名、用户名、仓库名标题不再翻译；英文仓库描述仍正常翻译。
+
+当前版本：**1.3.7**
 
 - GitHub 仓库：https://github.com/Eanrach/yiyu-translate
 - 完整使用说明：https://github.com/Eanrach/yiyu-translate/blob/main/README.md
@@ -86,7 +88,9 @@ Reddit 风格帖子卡片的预览正文现在会正确换行显示原文/译文
 
 - **页面主体已是目标语言，且没有外语块**：立即跳过，不调用研判模型，也不调用翻译模型。弹窗会显示「本地判定」。
 - **页面主体是目标语言，但夹有外语评论/引用**：本地逐块检测，只把外语块送去翻译；中文/目标语块不进请求，也不为“要不要翻译”调用研判模型，而是直接用本地规则画像翻译这些外语片段。
-- **页面主体不是目标语言**：仍走原来的模型研判 + 分批翻译流程。
+- **页面主体不是目标语言，但夹有目标语言内容**：仍走模型研判 + 分批翻译流程处理外语部分，同时逐块过滤掉已是目标语言的块，不把这些块送进翻译请求。
+
+目标语言过滤是逐块进行的（CLD + 文字脚本规则），不要求页面主体是目标语言。比如 GitHub 的英文界面里已经有中文仓库描述：页面仍会研判英文界面和英文描述，但中文描述本身不会再次被翻译。GitHub 页面的个人显示名、用户名和仓库名标题还会经过单独的名称保护规则。
 
 这样既避免中文页面被白白研判，也不会因为“整页同语言”就把里面的英文评论、日文引用等漏掉。
 
@@ -257,6 +261,24 @@ v1.3.6 的统一处理：
 
 已知边界：如果站点把虚拟列表的同一个已处理元素原地复用并只改其文字节点，或正文位于 Shadow DOM，当前基于 `processedElements` 的收集器仍可能跳过它，需要手动点击重译；后台复用页面画像做增量翻译，不会为新出现的帖子重新研判社区语气与专名。
 
+### 15. 混合语言页面的目标语言过滤与名称保护（v1.3.7）
+
+GitHub 个人仓库列表页是典型的混合语言页面：页面外壳是英文，仓库名和用户名在标题里，一部分仓库描述是中文（已经是目标语言），另一部分是英文。此前有两个问题叠加：
+
+1. `planLanguageRouting` 在页面主体语言不是目标语言时直接提前返回，所有块都进入翻译请求，所以中文描述被重新翻译成中文。
+2. `blockNeedsTranslation` 的脚本规则对中文目标过于敏感：中文句子中列举 `Русский`、`العربية`、`ไทย` 等多语言名称时，会因外文字符数量较多被误判成外语；仓库页上那一条中文目标语言列表因此被送翻。
+3. GitHub 的资料名标题是 `<h1 class="vcard-names">`（`eanrach Eanrach`），仓库列表标题是 `<h3><a itemprop="name codeRepository">yiyu-translate</a> Public</h3>`。它们虽然只有两三个词，却是标题，绕过了原先“短拉丁词标签”过滤，进入模型后被改写。
+
+v1.3.7 的处理：
+
+- **逐块目标语言过滤始终启用**：不再因 `primaryIsTarget` 为 false 就提前返回。`planLanguageRouting` 对每个块调用本地 CLD，`blockNeedsTranslation` 现在只回答“这个块相对目标语言是否还需要翻译”。`runJob` 与增量任务都使用过滤后的块；过滤后没有块就本地跳过。`languageDecision` 新增 `filtered_target_language_blocks` / `skip_target_language_blocks`，并准确记录 `selectedBlocks` 与 `skippedBlocks`。页面主体非目标语言时，仍会对剩余外语内容调用研判模型。
+- **中文优先按 Han 脚本判断**：目标为简体/繁体中文时，若 Han 字符足够多（≥4 且相对拉丁字符不少于 15%，假名/谚文比例不占优），就视为中文内容，不因句子中枚举其他语言的名称而被判成外语。`blockNeedsTranslation` 不再读取页面主语言参数，混合页面与目标语言为主页面使用同一套逐块规则。
+- **名称标题保护**：`shouldTranslateBlock` 在常规过滤前识别 GitHub 资料名（`.vcard-names`、`.p-nickname`、`.vcard-username`、`itemprop="additionalName"`）以及仓库名标题（`a[itemprop~="codeRepository"]`），整个块不送翻；无结构标记时，标题中两个相同拉丁词（如 `sampleuser sampleuser`）也按名称跳过。仓库名旁边的 `Public` / `Public template` 徽章随标题一起跳过。普通句子里作为描述内容的文字不受影响。
+
+新增 `github-repos.html` fixture（英文界面 + 中文/英文描述 + 资料名和仓库名标题）。E2E 验证：页面主体不是目标语言且仍需研判；3 个已是中文的描述被本地过滤；英文仓库描述被翻译；显示名、用户名、仓库名标题没有译文 DOM，也没有出现在 translation 请求的块里。本仓库 README 中的多语言目标语言列表被判定为目标语言，不再送翻。
+
+已知边界：名称保护依赖常见的语义属性（GitHub 当前的 DOM）；若站点改版或自定义模板去掉这些属性，自动判断可能依赖标题文字的启发式。英文界面里的仓库元数据（编程语言、许可证、更新时间等）不属于本次名称/描述修复范围。
+
 ## 安装
 
 ### 直接加载源码
@@ -268,7 +290,7 @@ v1.3.6 的统一处理：
 
 ### 使用发布压缩包
 
-`release/yiyu-translate-1.3.6.zip` 是同一份扩展的安装包。解压到固定目录后，在 `chrome://extensions/` 选择“加载已解压的扩展程序”并选择解压目录里的 `manifest.json` 所在层即可。Chrome 以加载时的目录读取扩展文件，之后不要随意移动这个目录。
+`release/yiyu-translate-1.3.7.zip` 是同一份扩展的安装包。解压到固定目录后，在 `chrome://extensions/` 选择“加载已解压的扩展程序”并选择解压目录里的 `manifest.json` 所在层即可。Chrome 以加载时的目录读取扩展文件，之后不要随意移动这个目录。
 
 本项目不需要 `npm install`、打包或本地服务器，所有代码均为浏览器可直接执行的 ES Module / 原生 JavaScript。
 
@@ -328,7 +350,7 @@ v1.3.6 的统一处理：
 
 ## 测试
 
-本仓库自带零依赖 Node 单测（22 项）和真实 Chrome 端到端测试：
+本仓库自带零依赖 Node 单测（23 项）和真实 Chrome 端到端测试：
 
 ```bash
 # 单元测试（Node >= 22；端到端脚本还使用 Node 内置 WebSocket）
@@ -365,6 +387,7 @@ node tests/e2e.mjs
 21. 新增 `noise.html` fixture：断言 URL 资源行、代码标识符列表、DOM 代码示例、单个英文标签不生成译文也不进入模型请求；断言正文内的 `<code>` 被保留为原文字面量（模板里用 `K` 标记）并在译文里按 `<code>` 元素还原，URL 字面量在正文中保持可读，所有行内标记不泄漏到界面。
 22. 将同一页面重新导航一次，断言第一次研判有 analysis 请求、第二次复用短期画像缓存时没有新的 analysis 请求但仍有 translation 请求；链接用例同时断言行内链接和整块链接的 computed color 与原链接一致。
 23. 新增 `discourse-list.html`：先验证两行 Discourse 主题列表初始译文；再追加两个 `<tr class="topic-list-item">`，断言 4 行都有译文、新行标题与原文链接正确、只新增 2 段、不重跑研判。新增 `lazy-list.html`：普通非 Discourse 文章页完成后追加含 `<h2>`/`<p>` 的 `<section>`，同样断言新增 2 段自动补译且没有 analysis 请求。
+24. 新增 `github-repos.html`（英文界面 + 3 条中文/英文仓库描述 + 资料名与仓库名标题）：断言页面主体不是目标语言但仍有 analysis 请求；3 条已是目标语言的描述被 `languageDecision` 计为跳过且没有译文 DOM；英文仓库描述翻译成功；显示名、用户名和仓库名标题没有译文 DOM，也不在 translation 请求的块中。
 
 **关于浏览器**：官方品牌版 Chrome 137+ 在部分平台上会忽略命令行的 `--load-extension`，因此端到端脚本默认查找 `.tmp/cft/extracted/chrome-win64/chrome.exe`（本机测试用的 Chrome for Testing）。在别的机器上，请从 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 下载同版本或更新版本的 Chrome for Testing，并把 `CHROME_PATH` 环境变量设为它的 `chrome.exe` 路径：
 

@@ -217,6 +217,7 @@ export const BIOMED_ZH = new Map([
   ['These short dispatches were available when the page first loaded.', '这些简短报道在页面首次加载时就已经存在。'],
   ['Why the New PvP Season Needs Clearer Rewards', '为什么新的 PvP 赛季需要更清晰的奖励说明'],
   ['Players need a predictable path to the gear they earn from a season.', '玩家需要一条可预期的路径，来获得赛季奖励的装备。'],
+  ['A lightweight helper that keeps your browser session alive during long-running tasks.', '一个轻量级助手，可在长时间任务期间保持浏览器会话活跃。'],
 ]);
 
 export const DOCS_ZH = new Map([

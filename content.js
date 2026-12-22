@@ -792,6 +792,20 @@
       .replace(inlineTokenRegex(), ' ');
   }
 
+  function isProtectedNameHeading(el) {
+    try {
+      if (el.matches?.('h1.vcard-names')) return true;
+      if (el.querySelector?.('.p-nickname, .vcard-username, [itemprop="additionalName"]')) return true;
+      // GitHub repository-list headings contain the repository-name anchor and
+      // a visibility badge ("Public", "Public template", ...). Translate the
+      // description below the heading, never the repository identifier itself.
+      if (el.querySelector?.('a[itemprop~="codeRepository"]')) return true;
+    } catch {
+      // Continue with the normal content checks.
+    }
+    return false;
+  }
+
   function shouldTranslateBlock(el, rich) {
     const prose = inlineProseText(rich.text);
     const cjk = (prose.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length;
@@ -800,6 +814,11 @@
     const letters = (prose.match(/\p{L}/gu) || []).length;
     if (!letters) return false;
     const heading = /^H[1-6]$/.test(el.tagName) || el.getAttribute('role') === 'heading';
+    if (isProtectedNameHeading(el)) return false;
+    if (heading) {
+      const nameWords = prose.toLowerCase().match(/[a-zà-öø-ÿ][a-zà-öø-ÿ'’\-]*/g) || [];
+      if (nameWords.length === 2 && nameWords[0] === nameWords[1]) return false;
+    }
     // Isolated Latin words are usually UI labels or field names. Keep real
     // headings, but do not spend model calls on "type", "MIT", "Status", etc.
     if (!cjk && latinWords.length <= 1) return false;

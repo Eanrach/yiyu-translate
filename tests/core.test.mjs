@@ -515,3 +515,19 @@ test('local language routing keeps foreign fragments but drops same-language blo
     isReliable: true, languages: [{ language: 'es', percentage: 94 }],
   }, 'en', true), true);
 });
+
+test('target-language blocks are dropped even when the page-level primary language differs', () => {
+  const zhText = '这是一个中文段落，用来测试外语片段补译和混合页面筛选。';
+  const enText = 'This English description should still be translated on a mixed-language page.';
+  // The page may be detected as English (GitHub UI), while individual blocks
+  // are already Chinese. The fourth argument is irrelevant: filtering is now
+  // per-block for every page.
+  assert.equal(blockNeedsTranslation(zhText, null, 'zh-hans', false), false);
+  assert.equal(blockNeedsTranslation(enText, null, 'zh-hans', false), true);
+  // A Chinese sentence listing language endonyms in other scripts is still
+  // Chinese when Han is clearly the dominant script.
+  const languageList = '内置 16 种目标语言：简体中文、繁體中文、English、日本語、한국어、Français、Deutsch、Español、Português、Italiano、Русский、العربية、Tiếng Việt, ไทย, Bahasa Indonesia, Türkçe。';
+  assert.equal(blockNeedsTranslation(languageList, {
+    isReliable: false, languages: [{ language: 'zh-CN', percentage: 33 }],
+  }, 'zh-hans'), false);
+});
