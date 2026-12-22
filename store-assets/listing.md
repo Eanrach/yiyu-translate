@@ -37,6 +37,10 @@ https://github.com/Eanrach/yiyu-translate/blob/main/PRIVACY.md
 
 Productivity
 
+## Single purpose
+
+Translate web pages and comment drafts using the OpenAI-compatible LLM endpoint configured by the user.
+
 ## Language
 
 Chinese (Simplified)
@@ -65,6 +69,8 @@ No. All JavaScript is packaged in the extension; the only network requests are d
 ## Data handling summary
 
 - Website content (URL, title, metadata, excerpts and text blocks to translate) is sent only to the user-configured endpoint.
+- Comment drafts are user-provided content; they are processed only when the user uses the comment back-translation feature.
 - Comment drafts are sent only when comment back-translation is active and the user types in a recognized editor.
 - The developer does not operate a server and does not collect or sell this data.
 - API key is stored locally and sent only in the Authorization header to the configured endpoint.
+- User data is not sold, is not used for advertising, and is not used for creditworthiness or lending purposes.
