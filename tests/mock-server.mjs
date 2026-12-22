@@ -342,7 +342,8 @@ export async function startMockServer({ port = 0, latencyMs = 120 } = {}) {
           res.end(INDEX);
           return;
         }
-        const name = path.basename(url.pathname);
+        const discourseTopic = /^\/en\/wow\/t\/fixture-topic\/2423567(?:\/\d+)?\/?$/.test(url.pathname);
+        const name = discourseTopic ? 'discourse.html' : path.basename(url.pathname);
         const file = path.join(FIXTURES, name);
         if (file.startsWith(FIXTURES) && fs.existsSync(file) && fs.statSync(file).isFile()) {
           res.statusCode = 200;

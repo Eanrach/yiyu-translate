@@ -826,6 +826,79 @@ async function main() {
     assert.equal(zhKinds.filter((k) => k === 'analysis' || k === 'translation').length, 0, 'same-language page must not call the LLM at all');
     log('pure Chinese page skipped locally with zero analysis/translation calls');
 
+    // ---------------------------------------------------------------------
+    // Discourse-style scroll updates: the post number in the URL changes via
+    // history.replaceState, but it is the same topic and must not restore the
+    // already-rendered translations.
+    // ---------------------------------------------------------------------
+    const discourseStart = mock.requests.length;
+    const discoursePage = await cdp.createTarget(`${mock.url}/en/wow/t/fixture-topic/2423567`);
+    const discourseSession = discoursePage.sessionId;
+    await cdp.waitFor(discourseSession, `document.readyState === 'complete' && !!document.getElementById('yiyu-overlay-root')`);
+    const discourseTabId = await cdp.evaluate(popupSession, `(async () => (await chrome.tabs.query({})).find(t => t.url && t.url.includes('/en/wow/t/fixture-topic/2423567'))?.id)()`);
+    assert.ok(discourseTabId, 'Discourse fixture tab should be visible');
+    let discourseState = null;
+    for (let i = 0; i < 180; i += 1) {
+      const res = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${discourseTabId} })).state)()`);
+      if (res && (res.status === 'done' || res.status === 'error' || res.status === 'skipped')) {
+        discourseState = res;
+        break;
+      }
+      await sleep(100);
+    }
+    assert.ok(discourseState, 'Discourse fixture should reach a terminal state');
+    assert.equal(discourseState.status, 'done', JSON.stringify(discourseState.error || {}));
+    assert.equal(discourseState.profile.contentMode, 'article');
+    const discourseInfo = await cdp.evaluate(discourseSession, `({
+      href: location.href,
+      translations: document.querySelectorAll('.yy-translation').length,
+      h1: document.querySelector('h1 .yy-translation')?.textContent || '',
+    })`);
+    assert.match(discourseInfo.h1, /肠道微生物组/);
+    assert.ok(discourseInfo.translations >= 2);
+    const discourseMarker = mock.requests.length;
+    await cdp.evaluate(discourseSession, `history.replaceState({}, '', location.pathname + '/13')`);
+    await sleep(3000);
+    const discourseAfter = await cdp.evaluate(discourseSession, `({
+      href: location.href,
+      translations: document.querySelectorAll('.yy-translation').length,
+      h1: document.querySelector('h1 .yy-translation')?.textContent || '',
+    })`);
+    assert.match(discourseAfter.href, /\/en\/wow\/t\/fixture-topic\/2423567\/13$/);
+    assert.equal(discourseAfter.translations, discourseInfo.translations, 'post-number URL update must not restore translations');
+    assert.equal(discourseAfter.h1, discourseInfo.h1);
+    assert.equal(mock.requests.slice(discourseMarker).filter((r) => r.kind === 'analysis' || r.kind === 'translation').length, 0);
+    const discourseUrlState = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${discourseTabId} })).state)()`);
+    assert.equal(discourseUrlState.status, 'done', 'background state must survive the same-topic URL update');
+    assert.equal(discourseUrlState.discourseSite, true);
+    const discourseAddStart = mock.requests.length;
+    await cdp.evaluate(discourseSession, `window.__addDiscoursePost()`);
+    await cdp.waitFor(discourseSession, `document.querySelectorAll('.yy-translation').length > ${discourseInfo.translations}`, {
+      label: 'newly rendered Discourse post translated', timeout: 12_000,
+    });
+    const discourseAdded = await cdp.evaluate(discourseSession, `({
+      translations: document.querySelectorAll('.yy-translation').length,
+      newPost: document.querySelector('#post_2 .yy-translation')?.textContent || '',
+    })`);
+    assert.equal(discourseAdded.translations, discourseInfo.translations + 1);
+    assert.match(discourseAdded.newPost, /短链脂肪酸/);
+    const discourseAddKinds = mock.requests.slice(discourseAddStart).filter((r) => r.kind === 'analysis' || r.kind === 'translation').map((r) => r.kind);
+    assert.equal(discourseAddKinds.filter((k) => k === 'analysis').length, 0);
+    assert.equal(discourseAddKinds.filter((k) => k === 'translation').length, 1);
+    let discourseMoreState = null;
+    for (let i = 0; i < 120; i += 1) {
+      const res = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${discourseTabId} })).state)()`);
+      if (res?.status === 'done' && res?.incremental === true) {
+        discourseMoreState = res;
+        break;
+      }
+      await sleep(100);
+    }
+    assert.ok(discourseMoreState, 'Discourse incremental state should complete');
+    assert.equal(discourseMoreState.incrementalCount, 1);
+    assert.match(discourseMoreState.notice, /页面动态加载的 1 段内容已自动补译/);
+    log('Discourse post-number updates preserve translations; newly rendered posts translate incrementally');
+
     // Show the feed-mode badge in the popup as a deliverable screenshot.
     await cdp.navigate(popupSession, `${extensionBase}?tabId=${feedTabId}`);
     await cdp.waitFor(popupSession, `document.readyState === 'complete' && !!document.getElementById('app')`);

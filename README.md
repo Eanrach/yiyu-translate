@@ -14,7 +14,9 @@
 
 **v1.3.1 修复**：修复 Reddit 主信息流帖子里**预览正文**的排版——`-webkit-line-clamp` 预览会把原文和译文挤在同一个 `-webkit-box` 里，且“仅译文”仍显示原文；现在用单一译文容器隔离，并在翻译期间临时解除被裁剪祖先的 line-clamp、还原时恢复。另为扩展重载后旧标签页的 `Extension context invalidated` 路径补上保护。
 
-当前版本：**1.3.1**
+**v1.3.2 修复**：魔兽世界官方论坛等 Discourse 主题页滚动时，网址会被 Discourse 改成带当前楼层号的地址（例如 `.../2423567/13`）。以前这会被误判为换页，轮询到后还原整页译文。现在会规范化 Discourse 帖子序号，同一主题内的楼层地址变化不再清空译文。另：Discourse 会把离屏帖子换成占位符、重新进入视口时再渲染，译文 DOM 也会随之被页面销毁；现在主题页面以 `<main>` 为正文根，并对重新显示或新加载的帖子做增量补译（复用已有画像，不重跑研判）。
+
+当前版本：**1.3.2**
 
 - GitHub 仓库：https://github.com/Eanrach/yiyu-translate
 - 完整使用说明：https://github.com/Eanrach/yiyu-translate/blob/main/README.md
@@ -183,6 +185,16 @@ Reddit 首页的帖子卡片会把正文预览放进带有 `-webkit-line-clamp` 
 
 > 因为要显示完整译文，带预览裁剪的卡片在翻译期间会临时展开为完整正文；还原原文后会恢复原来的裁剪样式。这是有意的权衡，否则译文会被原来的行数限制截断。
 
+### 10. Discourse 论坛滚动时译文消失（v1.3.2）
+
+以魔兽世界官方论坛（`us.forums.blizzard.com`，Discourse）为例，翻译完成后只要滚动页面，之前的译文就会消失。排查后确认有两个叠加原因：
+
+- **同帖楼层地址被当成换页**：Discourse 滚动时通过 `history.replaceState` 把地址从 `/t/slug/2423567` 改成 `/t/slug/2423567/13`（当前楼层号）。内容脚本每 2.2 秒比较 `location.pathname`，因此每次滚动都触发 `restoreAll('navigation')`，把整页译文还原成原文。现在对带 Discourse generator/theme 标记的页面，比较页面地址时会去掉 `/t/<slug>/<topicId>` 后面的楼层号，并兼容末尾斜杠；切换到另一个主题（topic id 或 slug 改变）仍会被识别为换页并重译。
+- **后台画像被 `chrome.tabs.onUpdated` 清空**：Chrome 在 `history.replaceState` 改楼层号时也会上报 `status: "loading"` 的 URL 更新，后台原来把它当作新导航并删除页面画像，导致滚动后的增量补译没有画像可用。现在后台会先恢复被 MV3 挂起前持久化的标签状态，再使用与内容脚本一致的 Discourse 楼层 URL 规范化比较；同一主题的楼层变化即使带着 `loading` 也会保留画像与译文状态（真正的页面重载会由新的 `YY_CONTENT_READY` 清空旧状态）。（实测记录：`tabs.onUpdated` 的 `changeInfo` 为 `{status:"loading", url:".../2423567/13"}`。）
+- **离屏帖子被 Discourse 回收**：Discourse 会把屏幕外的帖子改成 `post-stream--cloaked` 占位符，再滚回来时重新渲染帖子 DOM，原来插在帖子里的译文节点也会被页面的渲染覆盖或丢弃。现在 Discourse 主题页优先以 `<main>` 为正文根，而不是最大的那一个帖子；翻译完成（以及每次增量补译完成）后，会同先前的信息流逻辑一样观察新渲染的帖子，仅提取尚未处理的新文本块，复用同一份页面画像和目标语言做增量补译，不重跑研判、不重翻旧内容。首次翻译与增量仍然遵守“可见 DOM、非 Shadow DOM / canvas / iframe”的提取边界。
+
+回归测试位于 `tests/e2e.mjs` 的 Discourse 用例：用带有 Discourse generator 标记的本地 fixture，先经 `history.replaceState` 给主题地址追加楼层号，断言译文仍存在且没有新请求；再动态加入一个重新渲染的帖子，断言只补译该帖子的一段内容、不重跑研判、旧译文保持。
+
 ## 安装
 
 ### 直接加载源码
@@ -194,7 +206,7 @@ Reddit 首页的帖子卡片会把正文预览放进带有 `-webkit-line-clamp` 
 
 ### 使用发布压缩包
 
-`release/yiyu-translate-1.3.1.zip` 是同一份扩展的安装包。解压到固定目录后，在 `chrome://extensions/` 选择“加载已解压的扩展程序”并选择解压目录里的 `manifest.json` 所在层即可。Chrome 以加载时的目录读取扩展文件，之后不要随意移动这个目录。
+`release/yiyu-translate-1.3.2.zip` 是同一份扩展的安装包。解压到固定目录后，在 `chrome://extensions/` 选择“加载已解压的扩展程序”并选择解压目录里的 `manifest.json` 所在层即可。Chrome 以加载时的目录读取扩展文件，之后不要随意移动这个目录。
 
 本项目不需要 `npm install`、打包或本地服务器，所有代码均为浏览器可直接执行的 ES Module / 原生 JavaScript。
 
@@ -243,7 +255,7 @@ Reddit 首页的帖子卡片会把正文预览放进带有 `-webkit-line-clamp` 
 
 - 内容提取基于可见 DOM 的正文块。Canvas、跨域 iframe、Shadow DOM 内部文本、图片内文字不会被提取或翻译。
 - 页面必须是普通 http/https 地址；Chrome 内置页、Chrome 应用商店、部分 PDF 查看器不可用。
-- 信息流滚动新增的帖子卡片会被自动增量补译；如果站点不插入新 DOM 节点（只在原节点内原地改写/复用节点），或卡片位于 Shadow DOM，观察器可能无法发现，需要点击重译。滚动补译复用当前页面画像，不会重新研判新帖子的社区语气与专名。
+- 信息流滚动新增的帖子卡片，以及 Discourse 主题页滚动后重新显示/新加载的帖子会被自动增量补译；其他普通文章页的动态更新仍需手动重译。如果站点只在原节点内原地改写（不插入新的正文块）、或正文位于 Shadow DOM，观察器可能无法发现，需要点击重译。滚动补译复用当前页面画像，不会重新研判新帖子的社区语气与专名。
 - 官方/社区译法核查属于提示词级别的“模型知识核查”，不是实时联网查询；不确定的名称会被要求保留原文或标注低置信度，而不是猜一个“官方译名”。
 - “仅译文”下译文是纯文本块，原文段落里的行内链接/强调会随原文层一起隐藏；需要保留可点击的行内链接时使用“双语对照”。双语模式下原文链接仍可点击。
 - 长页面一次最多处理 800 个正文单元 / 约 120,000 字符（超长段落会按句/换行切分后合并渲染）；超过会显示“本次仅翻译前 N 个单元”的提示，避免一次请求失控。
@@ -285,6 +297,7 @@ node tests/e2e.mjs
 16. 在已翻译的信息流里动态插入第 5 张帖子卡片：验证自动增量补译标题和正文（只新增 2 段），不重新调用研判模型，新卡片拿到独立的稳定 `groupId`，并保留已翻译的 8 段旧内容；
 17. 打开用 `shreddit-post` 与 `-webkit-line-clamp` 模拟 Reddit 首页的 fixture（裁剪分别放在 `[slot="text-body"]` 祖先和正文 `<p>` 自身）：验证原文与译文各自成块、裁剪祖先被临时展开；切换到“仅译文”后 `.yy-source` 行内隐藏且可见文本不含原文；还原原文后译文容器清空、祖先的 line-clamp 内联状态被恢复；
 18. 将 mock 研判延迟 35 秒并关闭弹窗轮询，验证内容脚本心跳 + 后台 keepalive 能让长任务跨过 Chrome 的 30 秒空闲窗口并最终完成。
+19. 打开带 Discourse `generator` 标记的本地主题页：先 `history.replaceState` 追加楼层号 `/13`，等待超过 2.2 秒轮询窗口，验证译文 DOM 与原译文不变、没有新请求，且后台标签状态仍为 `done`、`discourseSite` 标记保留；再动态渲染一个新帖子，验证自动增量补译该帖子的一段内容、不重新调用研判、旧译文保留，并确认 Discourse 主题优先使用 `<main>` 而不是最大的单帖作为正文根。
 
 **关于浏览器**：官方品牌版 Chrome 137+ 在部分平台上会忽略命令行的 `--load-extension`，因此端到端脚本默认查找 `.tmp/cft/extracted/chrome-win64/chrome.exe`（本机测试用的 Chrome for Testing）。在别的机器上，请从 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 下载同版本或更新版本的 Chrome for Testing，并把 `CHROME_PATH` 环境变量设为它的 `chrome.exe` 路径：
 

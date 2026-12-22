@@ -71,6 +71,7 @@ function emptyState(url = '') {
     languageDecision: null,
     incremental: false,
     incrementalCount: 0,
+    discourseSite: false,
     updatedAt: now(),
   };
 }
@@ -734,6 +735,7 @@ async function runJob(job) {
       throw new LLMError('EXTRACT_FAILED', extraction?.error?.message || '无法读取页面内容。');
     }
     if (!isCurrentJob(job)) return;
+    await updateTabState(tabId, { discourseSite: extraction.discourseSite === true });
     const extractedBlocks = normalizeBlocks(extraction.blocks);
     const extractionNotice = typeof extraction.notice === 'string' ? extraction.notice.slice(0, 300) : '';
     const jobFeed = extraction.feed?.isFeed
@@ -888,10 +890,11 @@ async function runIncrementalJob(job, cfg, profile, target, blocks, jobFeed, not
 }
 
 /**
- * Content script calls this after infinite-scroll inserts new feed cards.
- * Unlike startTranslation this never restores the page and never asks the
- * analyst LLM again: the cached page image and target are reused, and only the
- * newly discovered foreign blocks are translated.
+ * Content script calls this after infinite-scroll inserts new content (feed
+ * cards, or Discourse posts uncloaked/re-rendered while scrolling). Unlike
+ * startTranslation this never restores the page and never asks the analyst LLM
+ * again: the cached page image and target are reused, and only the newly
+ * discovered untranslated blocks are sent.
  */
 async function startIncrementalTranslation(tabId) {
   if (jobs.has(tabId)) return { ok: true, started: false, busy: true };
@@ -905,9 +908,10 @@ async function startIncrementalTranslation(tabId) {
   if (!support.supported) return { ok: true, started: false };
 
   const previous = await ensureTabStateLoaded(tabId, tab.url);
-  if (previous.status !== 'done' || !previous.profile || previous.profile.contentMode !== 'feed') {
+  if (previous.status !== 'done' || !previous.profile) {
     return { ok: true, started: false };
   }
+  const previousMode = previous.profile.contentMode === 'feed' ? 'feed' : 'article';
   if (previous.target && targetIdentity(previous.target) !== targetIdentity(target)) {
     return { ok: true, started: false };
   }
@@ -918,7 +922,7 @@ async function startIncrementalTranslation(tabId) {
   } catch {
     return { ok: true, started: false };
   }
-  if (!extraction?.ok || extraction.mode !== 'feed') return { ok: true, started: false };
+  if (!extraction?.ok || extraction.mode !== previousMode) return { ok: true, started: false };
   const extractedBlocks = normalizeBlocks(extraction.blocks);
   if (!extractedBlocks.length) return { ok: true, started: false };
 
@@ -933,8 +937,10 @@ async function startIncrementalTranslation(tabId) {
   if (!profile) return { ok: true, started: false };
   if (localTargetPage) profile.languageRoutingLocal = true;
   const notice = localTargetPage
-    ? `滚动新加载的外语片段已自动补译（${blocks.length} 段）。`
-    : `滚动新加载的 ${blocks.length} 段内容已自动补译。`;
+    ? `新加载的外语片段已自动补译（${blocks.length} 段）。`
+    : previousMode === 'feed'
+      ? `滚动新加载的 ${blocks.length} 段内容已自动补译。`
+      : `页面动态加载的 ${blocks.length} 段内容已自动补译。`;
   const job = {
     id: newJobId(),
     tabId,
@@ -1234,6 +1240,7 @@ async function handleMessage(msg, sender) {
         notice: '',
         jobId: null,
         editorCount: 0,
+        discourseSite: msg.discourseSite === true,
       });
       return { ok: true, config: publicConfig(await loadConfig()) };
     }
@@ -1309,29 +1316,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-function urlWithoutHash(value) {
+function documentUrlKey(value, discourseSite = false) {
   try {
     const url = new URL(value);
     url.hash = '';
+    if (discourseSite) {
+      const match = url.pathname.match(/^(.*\/t\/[^/]+\/\d+)(?:\/\d+)?\/?$/i);
+      if (match) url.pathname = match[1];
+    }
     return url.toString();
   } catch {
     return String(value || '');
   }
 }
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+async function handleTabUpdated(tabId, changeInfo) {
   if (!changeInfo.url && changeInfo.status !== 'loading') return;
-  // Clicking an in-page anchor changes the URL but not the document. Keep the
-  // existing tab state in that case; content.js intentionally ignores hashes too.
-  if (changeInfo.url && changeInfo.status !== 'loading') {
-    const previous = tabStates.get(tabId);
-    if (previous?.url && urlWithoutHash(previous.url) === urlWithoutHash(changeInfo.url)) return;
-  }
+  // The MV3 worker may have been suspended since the page was translated.
+  // Load the persisted tab state before deciding whether this is a new page.
+  let previous = tabStates.get(tabId);
+  if (!previous && changeInfo.url) previous = await ensureTabStateLoaded(tabId, changeInfo.url);
+  const current = tabStates.get(tabId) || previous;
+  // Chrome may report status: "loading" alongside a history.replaceState URL
+  // change. In that case the document is still alive; content.js compares the
+  // same canonical key and keeps the translations. A real reload will send a
+  // fresh YY_CONTENT_READY and reset the state from there.
+  if (changeInfo.url && current?.url && documentUrlKey(current.url, current.discourseSite)
+    === documentUrlKey(changeInfo.url, current.discourseSite)) return;
   abortJob(tabId);
   profiles.delete(tabId);
   tabStates.delete(tabId);
   void clearPersistedState(tabId);
   updateBadge(tabId, emptyState(changeInfo.url || ''));
+}
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  void handleTabUpdated(tabId, changeInfo);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {

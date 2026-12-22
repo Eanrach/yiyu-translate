@@ -264,7 +264,9 @@
   let feedMoreTimer = null;
   let feedMoreBusy = false;
   let feedMoreDeferred = false;
+  let liveWatchMode = '';
   let lastReportedEditorCount = -1;
+  let discourseSiteCache = null;
   let lastPageKey = pageLocationKey();
   let helperListenersAttached = false;
   let pollTimer = null;
@@ -296,8 +298,27 @@
       .trim();
   }
 
+  function isDiscourseSite() {
+    if (discourseSiteCache !== null) return discourseSiteCache;
+    try {
+      const generator = document.querySelector('meta[name="generator"]')?.content || '';
+      discourseSiteCache = /discourse/i.test(generator)
+        || !!document.querySelector('meta[name="discourse_theme_id"], meta[name="discourse_current_homepage"]');
+    } catch {
+      discourseSiteCache = false;
+    }
+    return discourseSiteCache;
+  }
+
   function pageLocationKey() {
-    return `${location.origin}${location.pathname}${location.search}`;
+    // Discourse topic pages rewrite the URL with the current post number as
+    // the reader scrolls (e.g. /t/slug/2423567 -> /t/slug/2423567/13). That is
+    // an in-page position update, not a navigation; otherwise every scroll
+    // would restore all already-rendered translations.
+    const pathname = isDiscourseSite()
+      ? location.pathname.replace(/(\/t\/[^/]+\/\d+)(?:\/\d+)?\/?$/i, '$1')
+      : location.pathname;
+    return `${location.origin}${pathname}${location.search}`;
   }
 
   function isVisible(el) {
@@ -561,6 +582,9 @@
     const bestArticle = articles[0] || null;
     const bestMain = mains[0] || null;
     if (bestMain) {
+      // A Discourse topic is a stream of posts; the largest visible post is
+      // not the whole page. Use main so every post in the stream is eligible.
+      if (isDiscourseSite()) return bestMain.el;
       // Feed detection must run BEFORE focusing on one dominant <article>.
       // A large first post inside a feed can easily exceed 55% of main; focusing
       // on it would silently translate only that post.
@@ -1071,6 +1095,31 @@
     };
   }
 
+  function buildMoreArticleRecords(root) {
+    const state = {
+      blocks: [],
+      chars: 0,
+      maxBlocks: blockRecords.size + MAX_MORE_BLOCKS,
+      maxChars: MAX_MORE_CHARS,
+      truncated: false,
+      added: 0,
+    };
+    for (const { el, text } of collectEligibleElements(root)) {
+      if (processedElements.has(el)) continue;
+      if (!addTranslationUnit(el, text, '', state)) break;
+    }
+    return {
+      blocks: state.blocks,
+      stats: {
+        elements: state.added,
+        blocks: state.blocks.length,
+        chars: state.chars,
+        truncated: state.truncated,
+        groups: 0,
+      },
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // Page evidence (bounded, text only, never includes cookies or HTML source)
   // ---------------------------------------------------------------------------
@@ -1344,6 +1393,7 @@
       stats: built.stats,
       mode: feed ? 'feed' : 'article',
       feed,
+      discourseSite: isDiscourseSite(),
       notice: built.stats.truncated
         ? `页面较长，本次仅翻译了前 ${built.stats.elements} 个正文单元（约 ${built.stats.chars} 字符）。`
         : '',
@@ -1355,6 +1405,20 @@
       return { ok: true, blocks: [], mode: 'article', feed: null, evidence: null, notice: '' };
     }
     const root = chooseContentRoot();
+    if (liveWatchMode === 'article') {
+      const built = buildMoreArticleRecords(root);
+      return {
+        ok: true,
+        evidence: built.blocks.length ? getEvidence() : null,
+        blocks: built.blocks,
+        stats: built.stats,
+        mode: 'article',
+        feed: null,
+        notice: built.stats.truncated
+          ? '本次仅补译了部分新内容，剩余内容会在页面继续更新时处理。'
+          : '',
+      };
+    }
     const feedInfo = detectFeedContext(root, { preferNew: true });
     if (!feedInfo?.isFeed) {
       return { ok: true, blocks: [], mode: 'article', feed: null, evidence: null, notice: '' };
@@ -1571,6 +1635,7 @@
 
   function stopFeedAutoWatch() {
     feedLiveWatch = false;
+    liveWatchMode = '';
     feedMoreDeferred = false;
     if (feedMoreTimer) {
       clearTimeout(feedMoreTimer);
@@ -1587,6 +1652,25 @@
     feedObserver = new MutationObserver((mutations) => {
       if (!feedLiveWatch) return;
       let interesting = false;
+      if (liveWatchMode === 'article') {
+        for (const mutation of mutations) {
+          if (!mutation.addedNodes || !mutation.addedNodes.length) continue;
+          for (const node of mutation.addedNodes) {
+            if (node.nodeType !== Node.ELEMENT_NODE) continue;
+            if (node.closest?.(`#${OVERLAY_ID}, #${PAGE_STYLE_ID}, .yy-wrap, .yy-source, .yy-translation`)) continue;
+            if (
+              node.matches?.('article, .topic-post, .onscreen-post, .cooked, .post, p, h1, h2, h3, h4, h5, h6, blockquote, li')
+              || node.querySelector?.('article, .topic-post, .onscreen-post, .cooked, .post, p, h1, h2, h3, h4, h5, h6, blockquote, li')
+            ) {
+              interesting = true;
+              break;
+            }
+          }
+          if (interesting) break;
+        }
+        if (interesting) scheduleFeedMoreScan(650);
+        return;
+      }
       for (const mutation of mutations) {
         if (!mutation.addedNodes || !mutation.addedNodes.length) continue;
         for (const node of mutation.addedNodes) {
@@ -1646,8 +1730,11 @@
   }
 
   function updateFeedAutoWatch(state) {
-    const feedMode = state?.profile?.contentMode === 'feed';
-    if (state?.status === 'done' && feedMode) {
+    const mode = state?.profile?.contentMode;
+    const followFeed = mode === 'feed';
+    const followDiscourse = mode === 'article' && isDiscourseSite();
+    if (state?.status === 'done' && (followFeed || followDiscourse)) {
+      liveWatchMode = followFeed ? 'feed' : 'article';
       feedLiveWatch = true;
       ensureFeedObserver();
       scheduleFeedMoreScan(450);
@@ -1849,7 +1936,11 @@
     attachInputListeners();
     let ready = null;
     try {
-      ready = await chrome.runtime.sendMessage({ type: 'YY_CONTENT_READY', url: location.href });
+      ready = await chrome.runtime.sendMessage({
+        type: 'YY_CONTENT_READY',
+        url: location.href,
+        discourseSite: isDiscourseSite(),
+      });
     } catch {
       ready = null;
     }
