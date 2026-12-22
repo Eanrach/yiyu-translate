@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Latest In Development/Midnight: Eclipse PTR topics - World of Warcraft Forums</title>
+  <meta name="generator" content="Discourse 2026.7.7 - https://github.com/discourse/discourse version 127a738cafaf22bcf94ebc3f1521452bccf51bb2">
+  <meta name="discourse_theme_id" content="3">
+  <meta name="description" content="A local Discourse-like category list for infinite-scroll regression tests.">
+  <style>
+    body { margin: 0; background: #202124; color: #e6e6e6; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    main { max-width: 1000px; margin: 0 auto; padding: 32px 24px 80px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid #3a3b3f; text-align: left; vertical-align: top; }
+    th { color: #a7acb5; font-weight: 500; }
+    .title { color: #f7f7f7; text-decoration: none; font-size: 17px; font-weight: 600; }
+    .posts, .views { color: #a7acb5; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Latest In Development/Midnight: Eclipse PTR topics</h1>
+    <table class="topic-list">
+      <thead>
+        <tr><th>Topic</th><th>Replies</th><th>Views</th></tr>
+      </thead>
+      <tbody id="topic-list-body">
+        <tr class="topic-list-item">
+          <td class="main-link"><span class="link-top-line"><a class="title raw-link raw-topic-link" href="/en/wow/t/fixture-pvp-gear/1001">Season Three PvP Gear Feedback Megathread</a></span></td>
+          <td class="replies"><span class="posts">42</span></td>
+          <td class="views"><span class="views">2400</span></td>
+        </tr>
+        <tr class="topic-list-item">
+          <td class="main-link"><span class="link-top-line"><a class="title raw-link raw-topic-link" href="/en/wow/t/fixture-eclipse-notes/1002">What Changed in the Eclipse PTR Campaign</a></span></td>
+          <td class="replies"><span class="posts">18</span></td>
+          <td class="views"><span class="views">905</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+  <script>
+    // E2E helper: Discourse appends more topic-list rows as the reader scrolls.
+    window.__addDiscourseListRows = function () {
+      var body = document.getElementById('topic-list-body');
+      var rows = [
+        ['The New Epic Battleground Needs A Rating Requirement', 'fixture-battleground/1003', '7', '311'],
+        ['Why Does The Dungeon Finder Still Ignore Healers?', 'fixture-dungeon-finder/1004', '11', '528'],
+      ];
+      rows.forEach(function (row) {
+        var tr = document.createElement('tr');
+        tr.className = 'topic-list-item';
+        tr.innerHTML = '<td class="main-link"><span class="link-top-line"><a class="title raw-link raw-topic-link" href="/en/wow/t/' + row[1] + '">' + row[0] + '</a></span></td>'
+          + '<td class="replies"><span class="posts">' + row[2] + '</span></td>'
+          + '<td class="views"><span class="views">' + row[3] + '</span></td>';
+        body.appendChild(tr);
+      });
+      return true;
+    };
+  </script>
+</body>
+</html>

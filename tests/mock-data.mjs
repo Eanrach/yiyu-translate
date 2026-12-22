@@ -209,6 +209,14 @@ export const BIOMED_ZH = new Map([
   ['Use chrome.storage.local to keep the API key on this device; the extension never sends that key to web pages.', '使用 chrome.storage.local 将 API key 保存在本机；扩展绝不会把该密钥发送给网页。'],
   ['The release page at https://example.test/releases lists the archives for every published version.', 'https://example.test/releases 这个发布页面列出了每个已发布版本的压缩包。'],
   ['Download the archive from https://example.test/releases before continuing with the longer setup steps.', '请在继续后续较长的设置步骤之前，从 https://example.test/releases 下载压缩包。'],
+  ['Season Three PvP Gear Feedback Megathread', '第三赛季 PvP 装备反馈集中讨论帖'],
+  ['What Changed in the Eclipse PTR Campaign', 'Eclipse PTR 活动有哪些变化'],
+  ['The New Epic Battleground Needs A Rating Requirement', '新的史诗战场需要加入评级要求'],
+  ['Why Does The Dungeon Finder Still Ignore Healers?', '为什么地下城查找器仍然忽视治疗者？'],
+  ['Field Notes From the Community', '来自社区的实地笔记'],
+  ['These short dispatches were available when the page first loaded.', '这些简短报道在页面首次加载时就已经存在。'],
+  ['Why the New PvP Season Needs Clearer Rewards', '为什么新的 PvP 赛季需要更清晰的奖励说明'],
+  ['Players need a predictable path to the gear they earn from a season.', '玩家需要一条可预期的路径，来获得赛季奖励的装备。'],
 ]);
 
 export const DOCS_ZH = new Map([

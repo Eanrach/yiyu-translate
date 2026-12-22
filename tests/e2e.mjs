@@ -1116,7 +1116,115 @@ async function main() {
     log('infinite-scroll card translated incrementally with the cached feed profile (no analyst call)');
 
     // ---------------------------------------------------------------------
-    // 17. Reddit-like feed cards with -webkit-line-clamp previews: content
+    // 16b. Generic late-loaded content: Discourse appends topic-list rows as
+    //      <tr>, and ordinary sites append new sections/paragraphs. Both
+    //      used to miss the live observer, so rows stayed untranslated until
+    //      a full retranslation. The incremental pass must reuse the profile.
+    // ---------------------------------------------------------------------
+    const listStart = mock.requests.length;
+    const listPage = await cdp.createTarget(`${mock.url}/discourse-list.html`);
+    const listSession = listPage.sessionId;
+    await cdp.waitFor(listSession, `document.readyState === 'complete' && !!document.getElementById('yiyu-overlay-root')`);
+    const listTabId = await cdp.evaluate(popupSession, `(async () => (await chrome.tabs.query({})).find(t => t.url && t.url.includes('/discourse-list.html'))?.id)()`);
+    assert.ok(listTabId, 'Discourse list fixture tab should be visible');
+    let listState = null;
+    for (let i = 0; i < 180; i += 1) {
+      const res = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${listTabId} })).state)()`);
+      if (res && (res.status === 'done' || res.status === 'error' || res.status === 'skipped')) {
+        listState = res;
+        break;
+      }
+      await sleep(100);
+    }
+    assert.ok(listState, 'Discourse list fixture should reach a terminal state');
+    assert.equal(listState.status, 'done', JSON.stringify(listState.error || {}));
+    assert.equal(listState.profile.contentMode, 'article');
+    assert.equal(listState.discourseSite, true);
+    assert.equal(await cdp.evaluate(listSession, `document.querySelectorAll('.topic-list-item .yy-translation').length`), 2,
+      'both initial topic-list rows should be translated');
+    const listMoreStart = mock.requests.length;
+    await cdp.evaluate(listSession, `window.__addDiscourseListRows()`);
+    await cdp.waitFor(listSession, `document.querySelectorAll('.topic-list-item .yy-translation').length === 4`, {
+      label: 'late-loaded Discourse topic-list rows translated', timeout: 12_000, interval: 120,
+    });
+    const listAfter = await cdp.evaluate(listSession, `(() => ({
+      rows: [...document.querySelectorAll('.topic-list-item')].map((row) => ({
+        source: row.querySelector('.yy-source .title')?.textContent || '',
+        translation: row.querySelector('.yy-translation')?.textContent || '',
+        href: row.querySelector('.yy-translation a[data-yy-link="true"]')?.getAttribute('href') || '',
+      })),
+    }))()`);
+    assert.match(listAfter.rows[2].translation, /新的史诗战场需要加入评级要求/);
+    assert.match(listAfter.rows[3].translation, /为什么地下城查找器仍然忽视治疗者/);
+    assert.match(listAfter.rows[2].href, /\/en\/wow\/t\/fixture-battleground\/1003$/);
+    const listMoreKinds = mock.requests.slice(listMoreStart).filter((r) => r.kind === 'analysis' || r.kind === 'translation').map((r) => r.kind);
+    assert.equal(listMoreKinds.filter((k) => k === 'analysis').length, 0, 'new topic rows must reuse the cached article profile');
+    assert.ok(listMoreKinds.includes('translation'), 'new topic rows should be sent for incremental translation');
+    let listMoreState = null;
+    for (let i = 0; i < 120; i += 1) {
+      const res = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${listTabId} })).state)()`);
+      if (res?.status === 'done' && res?.incremental === true) {
+        listMoreState = res;
+        break;
+      }
+      await sleep(100);
+    }
+    assert.ok(listMoreState, 'Discourse list incremental state should complete');
+    assert.equal(listMoreState.incrementalCount, 2);
+    assert.match(listMoreState.notice, /页面动态加载的 2 段内容已自动补译/);
+
+    const lazyStart = mock.requests.length;
+    const lazyPage = await cdp.createTarget(`${mock.url}/lazy-list.html`);
+    const lazySession = lazyPage.sessionId;
+    await cdp.waitFor(lazySession, `document.readyState === 'complete' && !!document.getElementById('yiyu-overlay-root')`);
+    const lazyTabId = await cdp.evaluate(popupSession, `(async () => (await chrome.tabs.query({})).find(t => t.url && t.url.includes('/lazy-list.html'))?.id)()`);
+    assert.ok(lazyTabId, 'generic lazy-list fixture tab should be visible');
+    await cdp.waitFor(lazySession, `document.querySelectorAll('#content > h1 + p .yy-translation').length === 1`, {
+      label: 'generic lazy-list initial paragraph translated', timeout: 12_000,
+    });
+    let lazyState = null;
+    for (let i = 0; i < 180; i += 1) {
+      const res = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${lazyTabId} })).state)()`);
+      if (res && (res.status === 'done' || res.status === 'error' || res.status === 'skipped')) {
+        lazyState = res;
+        break;
+      }
+      await sleep(100);
+    }
+    assert.ok(lazyState && lazyState.status === 'done', 'generic lazy-list fixture should finish its initial translation');
+    assert.equal(lazyState.profile.contentMode, 'article');
+    assert.equal(lazyState.discourseSite, false);
+    assert.equal(await cdp.evaluate(lazySession, `document.querySelectorAll('.story-card').length`), 0);
+    const lazyMoreStart = mock.requests.length;
+    await cdp.evaluate(lazySession, `window.__addLazyStory()`);
+    await cdp.waitFor(lazySession, `document.querySelectorAll('.story-card .yy-translation').length === 2`, {
+      label: 'late-loaded generic article card translated', timeout: 12_000, interval: 120,
+    });
+    const lazyAfter = await cdp.evaluate(lazySession, `(() => ({
+      heading: document.querySelector('.story-card h2 .yy-translation')?.textContent || '',
+      paragraph: document.querySelector('.story-card p .yy-translation')?.textContent || '',
+    }))()`);
+    assert.match(lazyAfter.heading, /为什么新的 PvP 赛季需要更清晰的奖励说明/);
+    assert.match(lazyAfter.paragraph, /玩家需要一条可预期的路径/);
+    const lazyMoreKinds = mock.requests.slice(lazyMoreStart).filter((r) => r.kind === 'analysis' || r.kind === 'translation').map((r) => r.kind);
+    assert.equal(lazyMoreKinds.filter((k) => k === 'analysis').length, 0, 'a generic site should reuse its cached profile');
+    assert.ok(lazyMoreKinds.includes('translation'), 'late-loaded generic card should be translated incrementally');
+    let lazyMoreState = null;
+    for (let i = 0; i < 120; i += 1) {
+      const res = await cdp.evaluate(popupSession, `(async () => (await chrome.runtime.sendMessage({ type: 'YY_GET_POPUP_STATE', tabId: ${lazyTabId} })).state)()`);
+      if (res?.status === 'done' && res?.incremental === true) {
+        lazyMoreState = res;
+        break;
+      }
+      await sleep(100);
+    }
+    assert.ok(lazyMoreState, 'generic lazy-list incremental state should complete');
+    assert.equal(lazyMoreState.incrementalCount, 2);
+    assert.match(lazyMoreState.notice, /页面动态加载的 2 段内容已自动补译/);
+    log('late-loaded Discourse topic rows and generic lazy-loaded article cards translate incrementally');
+
+    // ---------------------------------------------------------------------
+     // 17. Reddit-like feed cards with -webkit-line-clamp previews: content
     //     must not squeeze together and translation-only must hide the source.
     // ---------------------------------------------------------------------
     const redditStart = mock.requests.length;

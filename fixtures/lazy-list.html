@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Field Notes From the Community</title>
+  <meta name="description" content="A generic article page whose later list items load after scrolling.">
+  <style>
+    body { margin: 0; background: #f6f1e8; color: #252a2c; font-family: Georgia, "Microsoft YaHei", serif; }
+    main { max-width: 850px; margin: 0 auto; padding: 40px 28px 100px; }
+    h1 { font-size: 34px; }
+    p { font-size: 19px; line-height: 1.7; }
+    .story-card { border-top: 1px solid #cfc5b6; padding: 14px 0 6px; }
+    .story-card h2 { font-size: 25px; }
+  </style>
+</head>
+<body>
+  <main id="content">
+    <h1>Field Notes From the Community</h1>
+    <p>These short dispatches were available when the page first loaded.</p>
+    <div id="more-stories"></div>
+  </main>
+  <script>
+    // E2E helper: a generic non-Discourse site lazily appends article cards.
+    window.__addLazyStory = function () {
+      var section = document.createElement('section');
+      section.className = 'story-card';
+      section.innerHTML = '<h2>Why the New PvP Season Needs Clearer Rewards</h2>'
+        + '<p>Players need a predictable path to the gear they earn from a season.</p>';
+      document.getElementById('more-stories').appendChild(section);
+      return true;
+    };
+  </script>
+</body>
+</html>

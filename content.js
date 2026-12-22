@@ -1929,47 +1929,53 @@
     if (feedObserver || !document.body) return;
     feedObserver = new MutationObserver((mutations) => {
       if (!feedLiveWatch) return;
-      let interesting = false;
-      if (liveWatchMode === 'article') {
-        for (const mutation of mutations) {
-          if (!mutation.addedNodes || !mutation.addedNodes.length) continue;
-          for (const node of mutation.addedNodes) {
-            if (node.nodeType !== Node.ELEMENT_NODE) continue;
-            if (node.closest?.(`#${OVERLAY_ID}, #${PAGE_STYLE_ID}, .yy-wrap, .yy-source, .yy-translation`)) continue;
-            if (
-              node.matches?.('article, .topic-post, .onscreen-post, .cooked, .post, p, h1, h2, h3, h4, h5, h6, blockquote, li')
-              || node.querySelector?.('article, .topic-post, .onscreen-post, .cooked, .post, p, h1, h2, h3, h4, h5, h6, blockquote, li')
-            ) {
-              interesting = true;
-              break;
-            }
-          }
-          if (interesting) break;
-        }
-        if (interesting) scheduleFeedMoreScan(650);
-        return;
-      }
-      for (const mutation of mutations) {
-        if (!mutation.addedNodes || !mutation.addedNodes.length) continue;
-        for (const node of mutation.addedNodes) {
-          if (node.nodeType !== Node.ELEMENT_NODE) continue;
-          const card = node.matches?.(FEED_CARD_SELECTOR)
-            ? node
-            : node.closest?.(FEED_CARD_SELECTOR);
-          if (card && !processedFeedCards.has(card)) {
-            interesting = true;
-            break;
-          }
-          if (node.querySelector?.(FEED_CARD_SELECTOR)) {
-            interesting = true;
-            break;
-          }
-        }
-        if (interesting) break;
-      }
-      if (interesting) scheduleFeedMoreScan(650);
+      // Any site can append a new card, list row, post or paragraph after the
+      // first pass. Schedule a rescan for meaningful new DOM content instead
+      // of only watching known feed cards and Discourse post selectors. The
+      // rescan itself applies the normal visibility/boilerplate/eligibility
+      // filters, so unrelated widgets still produce zero blocks.
+      if (mutations.some(mutationAddsContentCandidate)) scheduleFeedMoreScan(650);
     });
-    feedObserver.observe(document.body, { childList: true, subtree: true });
+    feedObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
+  }
+
+  function contentCandidateIsSkipped(node) {
+    try {
+      if (node.closest?.(`#${OVERLAY_ID}, #${PAGE_STYLE_ID}, .yy-wrap`)) return true;
+      if (node.closest?.(CANDIDATE_SKIP_SELECTOR)) return true;
+      if (node.closest?.(BOILERPLATE_BASE)) return true;
+    } catch {
+      return true;
+    }
+    return false;
+  }
+
+  function mutationAddsContentCandidate(mutation) {
+    if (mutation.type === 'characterData') {
+      const node = mutation.target;
+      if (!node?.parentElement || contentCandidateIsSkipped(node.parentElement)) return false;
+      const value = String(node.nodeValue || '');
+      return value.replace(/\s+/g, '').length >= 2 && hasLetters(value);
+    }
+    if (mutation.type !== 'childList') return false;
+    for (const node of mutation.addedNodes || []) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const value = String(node.nodeValue || '');
+        if (value.replace(/\s+/g, '').length >= 2 && hasLetters(value)
+          && node.parentElement && !contentCandidateIsSkipped(node.parentElement)) return true;
+        continue;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      if (contentCandidateIsSkipped(node)) continue;
+      const text = String(node.textContent || '');
+      if (text.replace(/\s+/g, '').length < 2 || !hasLetters(text)) continue;
+      try {
+        if (node.matches(BLOCK_SELECTOR) || node.querySelector(BLOCK_SELECTOR)) return true;
+      } catch {
+        // Ignore odd page-owned nodes that cannot be queried.
+      }
+    }
+    return false;
   }
 
   function scheduleFeedMoreScan(delay = 650) {
@@ -2008,11 +2014,8 @@
   }
 
   function updateFeedAutoWatch(state) {
-    const mode = state?.profile?.contentMode;
-    const followFeed = mode === 'feed';
-    const followDiscourse = mode === 'article' && isDiscourseSite();
-    if (state?.status === 'done' && (followFeed || followDiscourse)) {
-      liveWatchMode = followFeed ? 'feed' : 'article';
+    if (state?.status === 'done') {
+      liveWatchMode = state.profile?.contentMode === 'feed' ? 'feed' : 'article';
       feedLiveWatch = true;
       ensureFeedObserver();
       scheduleFeedMoreScan(450);
